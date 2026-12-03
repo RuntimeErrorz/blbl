@@ -745,9 +745,19 @@ class LivePlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_INFO,
             KeyEvent.KEYCODE_GUIDE,
             -> {
-                if (binding.settingsPanel.visibility == View.VISIBLE) return true
+                if (binding.settingsPanel.visibility == View.VISIBLE) {
+                    binding.settingsPanel.visibility = View.GONE
+                    setControlsVisible(false)
+                    onTouchOverlayStateChanged()
+                    return true
+                }
+                if (controlsVisible) {
+                    setControlsVisible(false)
+                    return true
+                }
+                osdFocusReturn.clear()
                 setControlsVisible(true)
-                focusLastOsdControlOrFirst()
+                focusFirstControl()
                 return true
             }
 
@@ -766,7 +776,7 @@ class LivePlayerActivity : BaseActivity() {
                 if (binding.settingsPanel.visibility == View.VISIBLE) return super.dispatchKeyEvent(event)
                 setControlsVisible(true)
                 if (!hasControlsFocus()) {
-                    focusLastOsdControlOrFirst()
+                    focusFirstControl()
                     return true
                 }
             }
@@ -775,23 +785,43 @@ class LivePlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             -> {
-                if (binding.settingsPanel.visibility != View.VISIBLE && !hasControlsFocus()) {
-                    setControlsVisible(true)
-                    focusLastOsdControlOrFirst()
+                if (!controlsVisible && binding.settingsPanel.visibility != View.VISIBLE) {
+                    if (event.repeatCount == 0) {
+                        val engine = player ?: return true
+                        val willPlay = !engine.isPlaying
+                        if (willPlay) engine.play() else engine.pause()
+                    }
                     return true
                 }
-                if (!controlsVisible && binding.settingsPanel.visibility != View.VISIBLE) {
+                if (binding.settingsPanel.visibility != View.VISIBLE && !hasControlsFocus()) {
                     setControlsVisible(true)
-                    focusLastOsdControlOrFirst()
+                    focusFirstControl()
                     return true
                 }
             }
 
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY,
-            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_SPACE,
             -> {
-                binding.btnPlayPause.performClick()
+                if (event.repeatCount == 0) {
+                    val engine = player ?: return true
+                    val willPlay = !engine.isPlaying
+                    if (willPlay) engine.play() else engine.pause()
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (event.repeatCount == 0) {
+                    player?.play()
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (event.repeatCount == 0) {
+                    player?.pause()
+                }
                 return true
             }
 
@@ -895,7 +925,6 @@ class LivePlayerActivity : BaseActivity() {
                 val engine = player ?: return true
                 val willPlay = !engine.isPlaying
                 if (willPlay) engine.play() else engine.pause()
-                showSeekHint(if (willPlay) "播放" else "暂停")
                 return true
             }
 

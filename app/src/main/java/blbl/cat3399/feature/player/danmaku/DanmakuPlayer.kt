@@ -5,22 +5,22 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Message
+import android.os.Process
 import android.os.SystemClock
 import android.view.Choreographer
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.model.Danmaku
 import blbl.cat3399.feature.player.danmaku.model.RenderSnapshot
-import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * AkDanmaku-style player loop:
- * - Choreographer drives frame pacing (vsync).
- * - ActionThread does per-frame act/update.
- * - Main thread does draw.
- * - Semaphore provides backpressure between draw and act to avoid update piling up.
+ * VSync-locked 60fps danmaku loop:
+ * - Main-thread Choreographer drives exact 60Hz VSync frame pacing with hardware frameTimeNanos
+ *   (no cross-thread Semaphore ping-pong that skipped VSyncs down to 37-50fps).
+ * - ActionThread runs asynchronously at DISPLAY priority to admit/expire danmaku and build caches,
+ *   publishing double-buffered RenderSnapshots without ever stalling main-thread draw cadence.
  */
 internal class DanmakuPlayer(
     private val view: DanmakuView,
@@ -44,18 +44,39 @@ internal class DanmakuPlayer(
         CacheManager(
             density = view.resources.displayMetrics.density,
             mainLooper = Looper.getMainLooper(),
-            onRenderSign = { view.invalidateDanmakuAreaOnAnimation() },
+            onRenderSign = {
+                // While playing, main-thread VSync already redraws every 16.67ms;
+                // only request a one-shot redraw when paused so newly cached bitmaps appear.
+                if (!started) view.invalidateDanmakuAreaOnAnimation()
+            },
         )
 
     private val engineMain: DanmakuEngineMainApi
     private val engineAction: DanmakuEngineActionApi
     private val timer = DanmakuTimer()
 
-    private val drawSemaphore = Semaphore(0)
-
-    private val actionThread = HandlerThread("Danmaku-Action").apply { start() }
+    private val actionThread =
+        HandlerThread("Danmaku-Action", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val actionHandler = ActionHandler(actionThread.looper)
-    private val frameCallback = FrameCallback(actionHandler)
+
+    private val mainChoreographer: Choreographer = Choreographer.getInstance()
+    @Volatile
+    private var lastVsyncNanos: Long = 0L
+    private val mainFrameCallback =
+        object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (released || !started) return
+                lastVsyncNanos = frameTimeNanos
+                // Schedule next VSync immediately so main-thread draw locks dead-flat to display Hz.
+                mainChoreographer.postFrameCallback(this)
+                // Synchronously invalidate in this VSync's animation phase (zero 1-frame deferral).
+                view.invalidateDanmakuAreaNow()
+                // Kick background action thread without blocking draw.
+                if (!actionHandler.hasMessages(MSG_FRAME_UPDATE)) {
+                    actionHandler.sendEmptyMessage(MSG_FRAME_UPDATE)
+                }
+            }
+        }
 
     private val seekSerial = AtomicInteger(0)
     private val uiFrameId = AtomicInteger(0)
@@ -114,8 +135,12 @@ internal class DanmakuPlayer(
         if (released) return
         if (started) return
         started = true
-        actionHandler.post { postFrameCallback() }
-        view.postInvalidateOnAnimation()
+        lastVsyncNanos = 0L
+        mainChoreographer.removeFrameCallback(mainFrameCallback)
+        mainChoreographer.postFrameCallback(mainFrameCallback)
+        if (!actionHandler.hasMessages(MSG_FRAME_UPDATE)) {
+            actionHandler.sendEmptyMessage(MSG_FRAME_UPDATE)
+        }
     }
 
     fun setDebugEnabled(enabled: Boolean) {
@@ -177,15 +202,17 @@ internal class DanmakuPlayer(
     fun stop() {
         if (!started) return
         started = false
-        releaseSemaphoreIfNeeded()
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        lastVsyncNanos = 0L
+        mainChoreographer.removeFrameCallback(mainFrameCallback)
+        actionHandler.removeMessages(MSG_FRAME_UPDATE)
     }
 
     fun release() {
         if (released) return
         released = true
         started = false
-        releaseSemaphoreIfNeeded()
+        lastVsyncNanos = 0L
+        mainChoreographer.removeFrameCallback(mainFrameCallback)
         runCatching {
             actionHandler.obtainMessage(MSG_OP_RELEASE).sendToTarget()
         }
@@ -247,14 +274,12 @@ internal class DanmakuPlayer(
             startIfNeeded()
         } else if (started) {
             // Freeze danmaku on pause/buffering: no need to keep 60fps update loop running.
-            started = false
-            releaseSemaphoreIfNeeded()
-            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            stop()
         }
 
         val frameId = uiFrameId.incrementAndGet()
         engineMain.drainReleasedBitmaps(frameId)
-        val nowNanos = System.nanoTime()
+        val nowNanos = lastVsyncNanos.takeIf { it > 0L } ?: System.nanoTime()
         val smoothPos =
             timer.step(
                 nowNanos = nowNanos,
@@ -266,19 +291,8 @@ internal class DanmakuPlayer(
 
         engineMain.stepTime(positionMs = smoothPos, uiFrameId = frameId)
 
-        // Drain extra permits so we never accumulate >1.
-        drawSemaphore.tryAcquire()
-
-        // Obtain render snapshot first, then release semaphore to allow ActionThread to compute next frame.
         val snapshot = engineMain.renderSnapshot()
-        releaseSemaphoreIfNeeded()
         engineMain.draw(canvas, snapshot, config)
-    }
-
-    private fun postFrameCallback() {
-        if (released) return
-        if (!started) return
-        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     private fun requestClear() {
@@ -287,21 +301,13 @@ internal class DanmakuPlayer(
         actionHandler.sendEmptyMessage(MSG_OP_CLEAR)
     }
 
-    private fun releaseSemaphoreIfNeeded() {
-        if (drawSemaphore.availablePermits() == 0) {
-            drawSemaphore.release()
-        }
-    }
-
     private inner class ActionHandler(looper: Looper) : Handler(looper) {
         override fun handleMessage(msg: Message) {
             when (msg.what) {
                 MSG_FRAME_UPDATE -> {
                     if (released || !started) return
-                    postFrameCallback()
                     try {
                         engineAction.preAct()
-                        drawSemaphore.acquire()
                         if (released || !started) return
                         val sampleAct = perfSampleRequested.getAndSet(false)
                         val shouldMeasure = debugEnabled || sampleAct
@@ -320,9 +326,6 @@ internal class DanmakuPlayer(
                                 perfLastActAtUptimeMs = SystemClock.uptimeMillis()
                             }
                         }
-                        view.invalidateDanmakuAreaOnAnimation()
-                    } catch (ie: InterruptedException) {
-                        // Ignore.
                     } catch (t: Throwable) {
                         AppLog.w(TAG, "updateFrame crashed", t)
                     }
@@ -385,7 +388,6 @@ internal class DanmakuPlayer(
 
                 MSG_OP_RELEASE -> {
                     removeCallbacksAndMessages(null)
-                    Choreographer.getInstance().removeFrameCallback(frameCallback)
                     started = false
                     runCatching { actionThread.quitSafely() }
                     runCatching { actionThread.join(80L) }
@@ -398,7 +400,7 @@ internal class DanmakuPlayer(
         private fun renderOnceIfPaused(positionMs: Long? = null) {
             if (released || started) return
             val pos = positionMs ?: engineAction.currentPositionMs()
-            engineAction.stepTime(positionMs = pos, uiFrameId = uiFrameId.get())
+            engineAction.stepTime(positionMs = pos.toDouble(), uiFrameId = uiFrameId.get())
             val sampleAct = perfSampleRequested.getAndSet(false)
             val shouldMeasure = debugEnabled || sampleAct
             val t0 = if (shouldMeasure) System.nanoTime() else 0L
@@ -417,15 +419,6 @@ internal class DanmakuPlayer(
                 }
             }
             view.invalidateDanmakuAreaOnAnimation()
-        }
-    }
-
-    private class FrameCallback(
-        private val handler: Handler,
-    ) : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            handler.removeMessages(MSG_FRAME_UPDATE)
-            handler.sendEmptyMessage(MSG_FRAME_UPDATE)
         }
     }
 

@@ -339,6 +339,10 @@ class DanmakuView @JvmOverloads constructor(
         player.requestPerfSample()
     }
 
+    internal fun invalidateDanmakuAreaNow() {
+        invalidate()
+    }
+
     internal fun invalidateDanmakuAreaOnAnimation() {
         val w = width.coerceAtLeast(0)
         val h = height.coerceAtLeast(0)

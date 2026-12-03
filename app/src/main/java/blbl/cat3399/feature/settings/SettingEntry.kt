@@ -68,6 +68,7 @@ enum class SettingId(
     SubtitleBackgroundOpacity("subtitle_background_opacity"),
     SubtitleEnabledDefault("subtitle_enabled_default"),
     PlayerPreferredCodec("player_preferred_codec"),
+    PlayerTunnelingEnabled("player_tunneling_enabled"),
     PlayerRenderView("player_render_view"),
     PlayerEngineKind("player_engine_kind"),
     PlayerAudioBalance("player_audio_balance"),

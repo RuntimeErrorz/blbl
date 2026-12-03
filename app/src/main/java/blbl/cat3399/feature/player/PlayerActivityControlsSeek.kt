@@ -395,7 +395,6 @@ internal fun PlayerActivity.focusDownKeyOsdTargetControl() {
         }
 
     binding.controlsRow.post {
-        if (osdFocusReturn.restoreAndClear(postOnFail = false)) return@post
         if (requestFocusControlNow(target)) return@post
         if (requestFocusControlNow(binding.btnPlayPause)) return@post
         focusFirstControl()

@@ -3,9 +3,14 @@
 package blbl.cat3399.feature.player.engine
 
 import android.content.Context
+import android.media.MediaCodecInfo as AndroidMediaCodecInfo
+import android.media.MediaCrypto
+import android.media.MediaFormat
 import android.net.Uri
+import android.os.Handler
 import android.os.SystemClock
 import android.view.Surface
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -23,7 +28,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -32,14 +39,20 @@ import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.ParsingLoadable
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
+import blbl.cat3399.core.prefs.AppPrefs
 import blbl.cat3399.feature.player.AudioBalanceLevel
 import blbl.cat3399.feature.player.CdnFailoverDataSourceFactory
 import blbl.cat3399.feature.player.CdnFailoverState
@@ -51,6 +64,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToLong
 
 internal data class LiveHlsDebugInfo(
@@ -67,6 +81,53 @@ internal data class LiveHlsDebugInfo(
     val lastAuxRaw: String?,
 )
 
+internal data class TunneledDebugSnapshot(
+    val requested: Boolean,
+    val active: Boolean,
+    val renderedFrames: Long,
+    val gapDrops: Long,
+)
+
+internal class TunneledTelemetry(
+    val requested: Boolean,
+) {
+    @Volatile
+    var active: Boolean = false
+
+    @Volatile
+    var cachedVideoFps: Float = 0f
+
+    @Volatile
+    var lastTunneledPtsUs: Long = Long.MIN_VALUE
+
+    @Volatile
+    var loggedFirstTunneledFrame: Boolean = false
+
+    val renderedFrames = AtomicLong(0L)
+    val gapDrops = AtomicLong(0L)
+
+    fun resetForNewMedia() {
+        active = false
+        cachedVideoFps = 0f
+        lastTunneledPtsUs = Long.MIN_VALUE
+        loggedFirstTunneledFrame = false
+        renderedFrames.set(0L)
+        gapDrops.set(0L)
+    }
+
+    fun resetPtsAnchorForSeek() {
+        lastTunneledPtsUs = Long.MIN_VALUE
+    }
+
+    fun snapshot(): TunneledDebugSnapshot =
+        TunneledDebugSnapshot(
+            requested = requested,
+            active = active,
+            renderedFrames = renderedFrames.get(),
+            gapDrops = gapDrops.get().coerceAtLeast(0L),
+        )
+}
+
 internal class ExoPlayerEngine(
     context: Context,
     private val okHttpClient: OkHttpClient = BiliClient.cdnOkHttp,
@@ -78,24 +139,70 @@ internal class ExoPlayerEngine(
     private val appContext: Context = context.applicationContext
     private val seamlessManifestFile: File = File(appContext.cacheDir, "blbl_seamless_dash_${System.identityHashCode(this)}.mpd")
 
+    // Hardware Tunneled Playback (FLAG_HW_AV_SYNC) requires a hardware sideband SurfaceView;
+    // TextureView's SurfaceTexture cannot attach to a tunneled MediaCodec sideband plane.
+    private val effectiveTunnelingEnabled: Boolean =
+        BiliClient.prefs.playerTunnelingEnabled &&
+            BiliClient.prefs.playerRenderViewType != AppPrefs.PLAYER_RENDER_VIEW_TEXTURE_VIEW
+    private val tunneledTelemetry = TunneledTelemetry(requested = effectiveTunnelingEnabled)
+
     private val volumeBalanceProcessor = VolumeBalanceAudioProcessor(level = audioBalanceLevel)
     private val loadControl: DefaultLoadControl =
         DefaultLoadControl.Builder()
-            // Keep roughly one forward buffer window behind the playhead so in-buffer seek
-            // does not immediately discard media that was already fetched.
-            .setBackBuffer(DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, true)
+            // Keep a modest 5s back-buffer behind playhead to avoid starving forward buffer on TV RAM
+            .setBackBuffer(5_000, true)
+            .setBufferDurationsMs(
+                30_000, // minBufferMs: 30s
+                60_000, // maxBufferMs: 60s
+                1500,   // bufferForPlaybackMs: 1.5s
+                6000,   // bufferForPlaybackAfterRebufferMs: 6s (give decoder runway after hiccup)
+            )
+            .setTargetBufferBytes(128 * 1024 * 1024) // 128MB forward runway for 4K 2.75x
+            .setPrioritizeTimeOverSizeThresholds(false) // Let it fill up buffer bytes freely
             .build()
     private val liveHlsPlaylistParserFactory: HlsPlaylistParserFactory =
         ExtXStartStrippingHlsPlaylistParserFactory(onPlaylistParsed = onLiveHlsDebugInfo)
     private val seamlessQualityController = SeamlessQualitySelectionController()
-    private val trackSelector = DefaultTrackSelector(context, SeamlessQualityTrackSelectionFactory(seamlessQualityController))
+    private val trackSelector =
+        DefaultTrackSelector(context, SeamlessQualityTrackSelectionFactory(seamlessQualityController)).apply {
+            val preferredMime = when (BiliClient.prefs.playerPreferredCodec.uppercase(Locale.US)) {
+                "AVC" -> MimeTypes.VIDEO_H264
+                "AV1" -> MimeTypes.VIDEO_AV1
+                else -> MimeTypes.VIDEO_H265
+            }
+            val paramsBuilder = buildUponParameters()
+                .setPreferredVideoMimeType(preferredMime)
+            if (effectiveTunnelingEnabled) {
+                paramsBuilder.setTunnelingEnabled(true)
+            } else if (BiliClient.prefs.playerTunnelingEnabled) {
+                AppLog.w("HwVideoRenderer", "Tunneling requested but TextureView is active; disabling tunneling to avoid black screen")
+            }
+            setParameters(paramsBuilder)
+        }
 
     val exoPlayer: ExoPlayer =
-        ExoPlayer.Builder(context, BlblRenderersFactory(context.applicationContext, volumeBalanceProcessor))
+        ExoPlayer.Builder(
+            context,
+            BlblRenderersFactory(
+                context = context.applicationContext,
+                volumeBalanceProcessor = volumeBalanceProcessor,
+                tunnelingEnabled = effectiveTunnelingEnabled,
+                tunneledTelemetry = tunneledTelemetry,
+            ),
+        )
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus= */ true,
+            )
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build()
+
+    fun tunneledDebugSnapshot(): TunneledDebugSnapshot = tunneledTelemetry.snapshot()
 
     private val listeners: MutableSet<BlblPlayerEngine.Listener> = CopyOnWriteArraySet()
     private var seamlessQualitySource: Boolean = false
@@ -139,6 +246,7 @@ internal class ExoPlayerEngine(
     }
 
     override fun seekTo(positionMs: Long) {
+        tunneledTelemetry.resetPtsAnchorForSeek()
         exoPlayer.seekTo(positionMs)
     }
 
@@ -224,10 +332,12 @@ internal class ExoPlayerEngine(
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    exoPlayer.videoFormat?.frameRate?.takeIf { it > 1f }?.let { tunneledTelemetry.cachedVideoFps = it }
                     listeners.forEach { it.onPlaybackStateChanged(playbackState) }
                 }
 
                 override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                    tunneledTelemetry.resetPtsAnchorForSeek()
                     AppLog.i(
                         "QualitySwitch",
                         "position discontinuity reason=$reason old=${oldPosition.positionMs} new=${newPosition.positionMs} " +
@@ -237,6 +347,7 @@ internal class ExoPlayerEngine(
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    exoPlayer.videoFormat?.frameRate?.takeIf { it > 1f }?.let { tunneledTelemetry.cachedVideoFps = it }
                     listeners.forEach { it.onVideoSizeChanged(videoSize.width, videoSize.height) }
                 }
 
@@ -299,6 +410,7 @@ internal class ExoPlayerEngine(
     }
 
     override fun setSource(source: PlaybackSource) {
+        tunneledTelemetry.resetForNewMedia()
         AppLog.i(
             "QualitySwitch",
             "setSource type=${source.javaClass.simpleName} seamlessRequested=${(source as? PlaybackSource.Vod)?.seamlessQualitySwitchEnabled == true} " +
@@ -882,12 +994,183 @@ private const val LIVE_HLS_DEBUG_RECENT_SEGMENT_COUNT = 3
 private class BlblRenderersFactory(
     context: Context,
     private val volumeBalanceProcessor: VolumeBalanceAudioProcessor,
+    private val tunnelingEnabled: Boolean,
+    private val tunneledTelemetry: TunneledTelemetry,
 ) : DefaultRenderersFactory(context) {
+    init {
+        // 1. In tunneled mode (FLAG_HW_AV_SYNC), Media3 disables SonicAudioProcessor, so AudioTrack
+        // playbackParams MUST be enabled for speed control. In non-tunneled mode, disabling it lets
+        // SonicAudioProcessor run on a steady 1.0x hardware audio clock with zero MTK HAL speed jitter.
+        setEnableAudioTrackPlaybackParams(tunnelingEnabled)
+        // 2. Enable MediaCodec asynchronous queueing mode to prevent thread stalls on TV decoders
+        forceEnableMediaCodecAsynchronousQueueing()
+        // 3. Enable decoder fallback to alternative hardware/platform decoders if primary stalls
+        setEnableDecoderFallback(true)
+        // 4. Generous joining time allowance for high-resolution 4K video decoders
+        setAllowedVideoJoiningTimeMs(5000L)
+        // 5. Only enable input-drop forecaster in non-tunneled mode (in tunneled mode, hardware sideband
+        // rendering bypasses processOutputBuffer so the non-tunneled forecaster receives no feedback)
+        if (!tunnelingEnabled) {
+            experimentalSetLateThresholdToDropDecoderInputUs(50_000L)
+        }
+        // 6. Enable API 34 decode-only buffer flag for faster seek & high-speed decoding
+        experimentalSetEnableMediaCodecBufferDecodeOnlyFlag(true)
+    }
+
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        val builder = MediaCodecVideoRenderer.Builder(context)
+            .setCodecAdapterFactory(codecAdapterFactory)
+            .setMediaCodecSelector(mediaCodecSelector)
+            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+            .setEnableDecoderFallback(enableDecoderFallback)
+            .setEventHandler(eventHandler)
+            .setEventListener(eventListener)
+            .setMaxDroppedFramesToNotify(50)
+            .experimentalSetEnableMediaCodecBufferDecodeOnlyFlag(true)
+
+        if (!tunnelingEnabled) {
+            builder.experimentalSetLateThresholdToDropDecoderInputUs(50_000L)
+        }
+
+        out.add(HardwareMaxVideoRenderer(builder, tunneledTelemetry))
+    }
+
+    @Suppress("DEPRECATION")
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
-        return DefaultAudioSink.Builder(context)
-            .setEnableFloatOutput(enableFloatOutput)
-            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+        // Use the no-arg Builder + DEFAULT_AUDIO_CAPABILITIES so Media3 does not register
+        // AudioCapabilitiesReceiver and switch Bilibili Dolby/E-AC-3 streams to encoded passthrough
+        // (where AudioTrack.setPlaybackParams speed control fails). Hardware c2.mtk.ac3.decoder
+        // decodes Dolby to 16-bit PCM so FLAG_HW_AV_SYNC + 0.5x~3.0x speed works across all tracks.
+        return DefaultAudioSink.Builder()
+            .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+            .setEnableFloatOutput(false)
+            .setEnableAudioTrackPlaybackParams(tunnelingEnabled)
             .setAudioProcessors(arrayOf(volumeBalanceProcessor))
             .build()
+    }
+}
+
+private class HardwareMaxVideoRenderer(
+    builder: Builder,
+    private val tunneledTelemetry: TunneledTelemetry,
+) : MediaCodecVideoRenderer(builder) {
+
+    override fun getMediaCodecConfiguration(
+        codecInfo: MediaCodecInfo,
+        format: Format,
+        crypto: MediaCrypto?,
+        codecOperatingRate: Float,
+    ): MediaCodecAdapter.Configuration {
+        val configuration = super.getMediaCodecConfiguration(codecInfo, format, crypto, codecOperatingRate)
+        val mediaFormat = configuration.mediaFormat
+
+        val isTunneledFormat = runCatching {
+            mediaFormat.getFeatureEnabled(AndroidMediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)
+        }.getOrDefault(false)
+        tunneledTelemetry.active = isTunneledFormat
+        if (format.frameRate > 1f) {
+            tunneledTelemetry.cachedVideoFps = format.frameRate
+        }
+
+        // 1. Always populate KEY_FRAME_RATE to silence TCL HAL "without 'frame-rate'" warnings.
+        val srcFps = format.frameRate
+        val injectedFps = if (srcFps > 0f) srcFps else 60.0f
+        mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, injectedFps)
+
+        // 2. CRITICAL MTK TV (MT9655 / DispService) 100Hz panel-drop fix:
+        //    In MTK libcodec2_mtk_vdec.so (calculateForceFrameRate), PAL 12.5/25/50fps streams
+        //    default to forceFrameRate=50000, causing DispService to switch the physical TV panel
+        //    from 120Hz down to 100Hz (50Hz OSD scanout) while Android SurfaceFlinger stays locked
+        //    at 60.00Hz. The 60Hz-vs-50Hz mismatch causes a clockwork 31ms DequeueBuffer stall
+        //    every 100ms (10Hz beat-stutter), dropping DanmakuView to ~48fps even at 1.0x speed.
+        //    MTK's official vendor key "vendor.mtk-codec2.force-frame-rate" (int Hz, multiplied by
+        //    1000 inside getForceFrameRate and checked strictly `< maxHwFps` where 4K maxHwFps=60000)
+        //    overrides calculateForceFrameRate() while keeping full hardware tunneled SIDEBAND:
+        //      - 12.5fps / 25fps -> 30 Hz (30000 < 60000 -> 30x4 = 120Hz panel / 60Hz OSD, >= srcFps)
+        //      - 50fps           -> 59 Hz (59000 < 60000 -> 120Hz panel / 60Hz OSD, >= srcFps)
+        val mtkForceFps: Int? = if (codecInfo.name.startsWith("c2.mtk.", ignoreCase = true) && srcFps > 0f) {
+            when {
+                srcFps in 12.2f..12.8f || srcFps in 24.5f..25.5f -> 30
+                srcFps in 49.5f..50.5f -> 59
+                else -> null
+            }
+        } else {
+            null
+        }
+        if (mtkForceFps != null) {
+            mediaFormat.setInteger("vendor.mtk-codec2.force-frame-rate", mtkForceFps)
+        }
+
+        // 3. Realtime priority (KEY_PRIORITY = 0): Tell Linux kernel & mediaserver scheduler
+        // this decoder session has real-time priority over background tasks
+        mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 0)
+
+        // 4. Do NOT inject KEY_OPERATING_RATE (especially >= 120fps on 4K):
+        // MT9655 c2.mtk.hevc.decoder declares performance-point-3840x2160=60 and hard-fails
+        // with CodecException 0xfffffff4 (NO_MEMORY) when operating-rate exceeds 60 on 4K.
+        // Leaving KEY_OPERATING_RATE unset matches PureTVPlayer and lets the hardware decoder
+        // run unconstrained across 1.0x ~ 3.0x without CodecException.
+
+        val audioSessionId = if (mediaFormat.containsKey(MediaFormat.KEY_AUDIO_SESSION_ID)) {
+            mediaFormat.getInteger(MediaFormat.KEY_AUDIO_SESSION_ID)
+        } else {
+            0
+        }
+        AppLog.i(
+            "HwVideoRenderer",
+            "codec=${codecInfo.name} mime=${format.sampleMimeType} " +
+                "res=${format.width}x${format.height} tunnel=$isTunneledFormat " +
+                "audioSession=$audioSessionId srcFps=$srcFps injectedFps=$injectedFps " +
+                "mtkForceFps=${mtkForceFps ?: "auto"} operatingRate=unset priority=0",
+        )
+        return configuration
+    }
+
+    override fun getCodecOperatingRateV23(
+        targetPlaybackSpeed: Float,
+        format: Format,
+        streamFormats: Array<out Format>,
+    ): Float {
+        // Return CODEC_OPERATING_RATE_UNSET (-1f) so Media3 never calls
+        // MediaCodec.setParameters("operating-rate", >60) on speed change, which crashes
+        // MTK MT9655 c2.mtk.hevc.decoder on 4K with CodecException 0xfffffff4 (NO_MEMORY).
+        return CODEC_OPERATING_RATE_UNSET
+    }
+
+    override fun onProcessedTunneledBuffer(presentationTimeUs: Long) {
+        super.onProcessedTunneledBuffer(presentationTimeUs)
+        tunneledTelemetry.active = true
+        val count = tunneledTelemetry.renderedFrames.incrementAndGet()
+        if (!tunneledTelemetry.loggedFirstTunneledFrame) {
+            tunneledTelemetry.loggedFirstTunneledFrame = true
+            AppLog.i("HwVideoRenderer", "First tunneled OnFrameRendered callback @pts=${presentationTimeUs}us")
+        }
+        val prev = tunneledTelemetry.lastTunneledPtsUs
+        tunneledTelemetry.lastTunneledPtsUs = presentationTimeUs
+        if (prev != Long.MIN_VALUE && presentationTimeUs > prev) {
+            val deltaUs = presentationTimeUs - prev
+            val fps = tunneledTelemetry.cachedVideoFps
+            if (fps > 1f && deltaUs < 500_000L) {
+                val expectedUs = 1_000_000.0 / fps
+                if (deltaUs > expectedUs * 1.65) {
+                    val missed = ((deltaUs / expectedUs).roundToLong() - 1L).coerceAtLeast(0L)
+                    if (missed > 0L) {
+                        tunneledTelemetry.gapDrops.addAndGet(missed)
+                    }
+                }
+            }
+        }
+        if (count == 1L) {
+            tunneledTelemetry.gapDrops.set(0L)
+        }
     }
 }

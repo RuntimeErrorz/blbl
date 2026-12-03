@@ -331,8 +331,22 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putInt(KEY_PLAYER_PREFERRED_QN_PORTRAIT, value).apply()
 
     var playerPreferredCodec: String
-        get() = prefs.getString(KEY_PLAYER_CODEC, "AVC") ?: "AVC"
+        get() {
+            if (!prefs.getBoolean(KEY_PLAYER_CODEC_HEVC_MIGRATED, false)) {
+                prefs.edit().putBoolean(KEY_PLAYER_CODEC_HEVC_MIGRATED, true).apply()
+                val current = prefs.getString(KEY_PLAYER_CODEC, null)
+                if (current == null || current == "AVC") {
+                    prefs.edit().putString(KEY_PLAYER_CODEC, "HEVC").apply()
+                    return "HEVC"
+                }
+            }
+            return prefs.getString(KEY_PLAYER_CODEC, "HEVC") ?: "HEVC"
+        }
         set(value) = prefs.edit().putString(KEY_PLAYER_CODEC, value).apply()
+
+    var playerTunnelingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PLAYER_TUNNELING_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_PLAYER_TUNNELING_ENABLED, value).apply()
 
     var playerSeamlessQualitySwitchEnabled: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_SEAMLESS_QUALITY_SWITCH_ENABLED, true)
@@ -726,7 +740,7 @@ class AppPrefs(context: Context) {
         }
 
     var playerTogglePlayStateShowOsd: Boolean
-        get() = prefs.getBoolean(KEY_PLAYER_TOGGLE_PLAY_STATE_SHOW_OSD, true)
+        get() = prefs.getBoolean(KEY_PLAYER_TOGGLE_PLAY_STATE_SHOW_OSD, false)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_TOGGLE_PLAY_STATE_SHOW_OSD, value).apply()
 
     var playerPersistentBottomProgressEnabled: Boolean
@@ -1095,6 +1109,8 @@ class AppPrefs(context: Context) {
         private const val KEY_PLAYER_PREFERRED_QN_PGC = "player_preferred_qn_pgc"
         private const val KEY_PLAYER_PREFERRED_QN_PORTRAIT = "player_preferred_qn_portrait"
         private const val KEY_PLAYER_CODEC = "player_codec"
+        private const val KEY_PLAYER_CODEC_HEVC_MIGRATED = "player_codec_hevc_migrated"
+        private const val KEY_PLAYER_TUNNELING_ENABLED = "player_tunneling_enabled"
         private const val KEY_PLAYER_SEAMLESS_QUALITY_SWITCH_ENABLED = "player_seamless_quality_switch_enabled"
         private const val KEY_PLAYER_RENDER_VIEW = "player_render_view"
         private const val KEY_PLAYER_ENGINE_KIND = "player_engine_kind"

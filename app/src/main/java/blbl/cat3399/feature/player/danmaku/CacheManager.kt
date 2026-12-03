@@ -50,9 +50,9 @@ internal class CacheManager(
         private const val MSG_RELEASE = 2099
 
         private const val CACHE_POOL_MAX_BYTES: Long = 50L * 1024L * 1024L
-        private const val CACHE_POOL_MAX_COUNT: Int = 72
+        private const val CACHE_POOL_MAX_COUNT: Int = 128
 
-        private const val MAX_RELEASE_PER_DRAIN = 24
+        private const val MAX_RELEASE_PER_DRAIN = 32
     }
 
     private val mainHandler = Handler(mainLooper)
@@ -60,7 +60,9 @@ internal class CacheManager(
     private val thread: HandlerThread =
         HandlerThread("Danmaku-Cache").apply {
             start()
-            runCatching { Process.setThreadPriority(threadId, Process.THREAD_PRIORITY_BACKGROUND) }
+            // Use MORE_FAVORABLE instead of BACKGROUND so high-speed (2.0x~2.75x) dense danmaku
+            // rasterize bitmaps ahead of main-thread draw instead of starving into direct-text fallback.
+            runCatching { Process.setThreadPriority(threadId, Process.THREAD_PRIORITY_MORE_FAVORABLE) }
         }
 
     private val handler: Handler = CacheHandler(thread.looper)

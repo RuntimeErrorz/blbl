@@ -48,7 +48,7 @@ internal class DanmakuTimer {
         isPlaying: Boolean,
         playbackSpeed: Float,
         seekSerial: Int,
-    ): Long {
+    ): Double {
         val raw = rawPositionMs.coerceAtLeast(0L).toDouble()
         val speed = normalizeSpeed(playbackSpeed)
         val lastNanos = lastFrameNanos
@@ -61,7 +61,7 @@ internal class DanmakuTimer {
                 isPlaying = isPlaying,
                 playbackSpeed = playbackSpeed,
             )
-            return smoothPositionMs.toLong()
+            return smoothPositionMs
         }
 
         val dtNanos = (nowNanos - lastNanos).coerceAtLeast(0L)
@@ -71,17 +71,18 @@ internal class DanmakuTimer {
         if (!isPlaying) {
             lastPlaying = false
             lastPlaybackSpeed = speed
-            return smoothPositionMs.toLong()
+            return smoothPositionMs
         }
 
         if (!lastPlaying) {
             lastPlaying = true
             lastPlaybackSpeed = speed
-            return smoothPositionMs.toLong()
+            return smoothPositionMs
         }
 
         if (dtNanos > 0L) {
-            val dtMs = dtNanos.toDouble() / 1_000_000.0
+            // Clamp single-frame dt to 100ms so brief OS hiccups never cause huge visual jumps.
+            val dtMs = (dtNanos.toDouble() / 1_000_000.0).coerceAtMost(MAX_FRAME_DT_MS)
             // The elapsed interval belongs to the speed active since the previous frame.
             // Applying the newly reported speed here would create a one-frame time jump.
             smoothPositionMs += dtMs * lastPlaybackSpeed
@@ -98,7 +99,7 @@ internal class DanmakuTimer {
         }
         lastPlaying = true
         lastPlaybackSpeed = speed
-        return smoothPositionMs.toLong()
+        return smoothPositionMs
     }
 
     private fun normalizeSpeed(playbackSpeed: Float): Double =
@@ -108,6 +109,7 @@ internal class DanmakuTimer {
             ?: 1.0
 
     private companion object {
+        private const val MAX_FRAME_DT_MS = 100.0
         private const val EXTREME_FORWARD_DRIFT_REANCHOR_THRESHOLD_MS = 2_000.0
     }
 }

@@ -29,7 +29,7 @@ internal interface DanmakuEngineMainApi {
 
     fun lastDrawFallbackCount(): Int
 
-    fun stepTime(positionMs: Long, uiFrameId: Int)
+    fun stepTime(positionMs: Double, uiFrameId: Int)
 
     fun drainReleasedBitmaps(uiFrameId: Int)
 
@@ -43,7 +43,7 @@ internal interface DanmakuEngineActionApi {
 
     fun updateConfig(newConfig: DanmakuConfig)
 
-    fun stepTime(positionMs: Long, uiFrameId: Int)
+    fun stepTime(positionMs: Double, uiFrameId: Int)
 
     fun currentPositionMs(): Long
 
@@ -126,6 +126,7 @@ internal class DanmakuEngine(
 
     // ---- Time (main writes; action reads) ----
     @Volatile private var currentPositionMs: Long = 0L
+    @Volatile private var currentPositionMsDouble: Double = 0.0
     @Volatile private var currentUiFrameId: Int = 0
 
     // ---- Render snapshot (double buffer) ----
@@ -227,8 +228,10 @@ internal class DanmakuEngine(
     private fun sp(v: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, displayMetrics)
 
-    override fun stepTime(positionMs: Long, uiFrameId: Int) {
-        currentPositionMs = positionMs.coerceAtLeast(0L)
+    override fun stepTime(positionMs: Double, uiFrameId: Int) {
+        val clamped = positionMs.coerceAtLeast(0.0)
+        currentPositionMsDouble = clamped
+        currentPositionMs = clamped.toLong()
         currentUiFrameId = uiFrameId
     }
 
@@ -391,7 +394,7 @@ internal class DanmakuEngine(
         val emoteSizePx = (drawFontMetrics.descent - drawFontMetrics.ascent).coerceAtLeast(1f)
         val styleGen = cacheStyleGeneration
         val width = viewportWidth.coerceAtLeast(0)
-        val nowMs = currentPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val nowMsDouble = currentPositionMsDouble.coerceAtMost(Int.MAX_VALUE.toDouble())
 
         var cachedDrawn = 0
         var fallbackDrawn = 0
@@ -399,7 +402,7 @@ internal class DanmakuEngine(
             val item = snapshot.items[i] ?: continue
             val x =
                 when (item.kind) {
-                    DanmakuKind.SCROLL -> scrollX(width = width, nowMs = nowMs, startTimeMs = item.startTimeMs, pxPerMs = item.pxPerMs)
+                    DanmakuKind.SCROLL -> scrollXSubMs(width = width, nowMs = nowMsDouble, startTimeMs = item.startTimeMs, pxPerMs = item.pxPerMs)
                     DanmakuKind.TOP -> centerX(width = width, contentWidth = item.textWidthPx)
                     DanmakuKind.BOTTOM -> centerX(width = width, contentWidth = item.textWidthPx)
                 }
@@ -1013,6 +1016,11 @@ internal class DanmakuEngine(
         return width.toFloat() - elapsed * pxPerMs
     }
 
+    private fun scrollXSubMs(width: Int, nowMs: Double, startTimeMs: Int, pxPerMs: Float): Float {
+        val elapsed = (nowMs - startTimeMs.toDouble()).coerceAtLeast(0.0)
+        return (width.toDouble() - elapsed * pxPerMs.toDouble()).toFloat()
+    }
+
     private fun isScrollLaneAvailable(
         width: Float,
         nowMs: Int,
@@ -1339,8 +1347,8 @@ internal class DanmakuEngine(
         private const val MAX_PENDING_RETRY_COUNT = 1
         private const val MAX_CATCH_UP_LAG_MS = 1_200
 
-        private const val MAX_CACHE_REQUESTS_PER_FRAME = 8
-        private const val MAX_CACHE_SCAN_PER_FRAME = 16
-        private const val MAX_CACHE_QUEUE_DEPTH = 48
+        private const val MAX_CACHE_REQUESTS_PER_FRAME = 24
+        private const val MAX_CACHE_SCAN_PER_FRAME = 48
+        private const val MAX_CACHE_QUEUE_DEPTH = 96
     }
 }

@@ -24,7 +24,9 @@ internal object DashMpdGenerator {
             if (durationAttr != null) append(" duration=\"").append(durationAttr).append("\"")
             append(">\n")
 
-            videos.groupBy { it.codecid }.forEach { (codecid, representations) ->
+            // Lock in user's selected codec (e.g. HEVC). Exclude other codecs so ExoPlayer cannot sneak into AV1.
+            val targetVideos = videos.filter { it.codecid == dash.codecid }.ifEmpty { videos }
+            targetVideos.groupBy { it.codecid }.forEach { (codecid, representations) ->
                 append("    <AdaptationSet contentType=\"video\" segmentAlignment=\"true\" startWithSAP=\"1\" id=\"")
                     .append(codecid)
                     .append("\">\n")
@@ -54,10 +56,43 @@ internal object DashMpdGenerator {
     fun videoRepresentationId(qn: Int, codecid: Int, index: Int): String = "video_qn_${qn}_codec_${codecid}_index_$index"
 
     fun parseVideoRepresentationId(id: String?): Pair<Int, Int>? {
-        val match = VIDEO_REPRESENTATION_ID.find(id.orEmpty()) ?: return null
-        val qn = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val codecid = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val text = id.orEmpty()
+        val match = VIDEO_REPRESENTATION_ID.find(text)
+        if (match != null) {
+            val qn = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val codecid = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return qn to codecid
+        }
+        val altMatch = ALT_VIDEO_REPRESENTATION_ID.find(text) ?: return null
+        val qn = altMatch.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val codecid = altMatch.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
         return qn to codecid
+    }
+
+    fun resolveFrameRateString(raw: String?, representationId: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isNotBlank()) {
+            // ISO DASH MPD frameRate attribute must be an integer ("30") or fraction ("30000/1001"),
+            // NOT a decimal string like "30.000" (which ExoPlayer's DashManifestParser rejects as NO_VALUE).
+            if (DASH_FRAME_RATE_VALID.matches(trimmed)) {
+                return trimmed
+            }
+            val parsed = trimmed.toDoubleOrNull()
+            if (parsed != null && parsed > 0.0 && parsed.isFinite()) {
+                val rounded = kotlin.math.round(parsed)
+                return if (kotlin.math.abs(parsed - rounded) < 0.001) {
+                    rounded.toInt().toString()
+                } else {
+                    "${kotlin.math.round(parsed * 1000.0).toInt()}/1000"
+                }
+            }
+        }
+        val qn = parseVideoRepresentationId(representationId)?.first ?: 0
+        return when {
+            qn >= 116 -> "60" // 1080P60, 4K, 4K HDR
+            qn >= 64 -> "30"  // 1080P, 720P
+            else -> "30"
+        }
     }
 
     fun buildOnDemandMpd(
@@ -143,8 +178,10 @@ internal object DashMpdGenerator {
         track.height?.takeIf { it > 0 }?.let { h ->
             append(" height=\"").append(h).append("\"")
         }
-        track.frameRate?.trim()?.takeIf { it.isNotBlank() }?.let { fr ->
-            append(" frameRate=\"").append(xmlEscapeAttr(fr)).append("\"")
+        if (mimeType.startsWith("video")) {
+            // Always guarantee a valid frameRate is populated for video so TV decoders never warn without 'frame-rate'
+            val resolvedFps = resolveFrameRateString(track.frameRate, representationId)
+            append(" frameRate=\"").append(xmlEscapeAttr(resolvedFps)).append("\"")
         }
         append(">\n")
 
@@ -204,4 +241,6 @@ internal object DashMpdGenerator {
     }
 
     private val VIDEO_REPRESENTATION_ID = Regex("video_qn_(\\d+)_codec_(\\d+)_index_\\d+")
+    private val ALT_VIDEO_REPRESENTATION_ID = Regex("video_(\\d+)_(\\d+)")
+    private val DASH_FRAME_RATE_VALID = Regex("^\\d+(?:/\\d+)?$")
 }

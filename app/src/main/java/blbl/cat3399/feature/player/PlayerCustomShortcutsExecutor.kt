@@ -135,7 +135,7 @@ private fun PlayerActivity.applyPlayerCustomShortcut(keyCode: Int, action: Playe
         }
 
         PlayerCustomShortcutAction.TogglePlayPause -> {
-            togglePlayPause(showControls = false, showHint = true)
+            togglePlayPause(showControls = false, showHint = false)
         }
 
         PlayerCustomShortcutAction.PlayPrevious -> {

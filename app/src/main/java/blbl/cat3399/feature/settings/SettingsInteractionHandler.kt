@@ -1382,6 +1382,11 @@ class SettingsInteractionHandler(
                 }
             }
 
+            SettingId.PlayerTunnelingEnabled -> {
+                prefs.playerTunnelingEnabled = !prefs.playerTunnelingEnabled
+                renderer.refreshSection(entry.id)
+            }
+
             SettingId.PlayerPreferredCodec -> {
                 val options = listOf("AVC", "HEVC", "AV1")
                 showChoiceDialog(

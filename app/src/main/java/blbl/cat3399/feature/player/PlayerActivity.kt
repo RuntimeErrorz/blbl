@@ -1554,7 +1554,7 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SETTINGS,
             -> {
-                if (menuRevealedPanelSessionActive && isOverlayPanelVisible()) {
+                if (isOverlayPanelVisible()) {
                     when {
                         isCommentsPanelVisible() -> hideCommentsPanel()
                         isSettingsPanelVisible() -> hideSettingsPanel()
@@ -1566,18 +1566,11 @@ class PlayerActivity : BaseActivity() {
                     }
                     return true
                 }
-                if (isSidePanelVisible()) {
-                    if (!isSettingsPanelVisible()) {
-                        showSettingsPanel()
-                    }
+                if (osdMode != OsdMode.Hidden) {
+                    setControlsVisible(false)
                     return true
                 }
-                if (
-                    osdMode == OsdMode.Hidden
-                ) {
-                    showSettingsPanel(openedFromMenuKey = true)
-                    return true
-                }
+                osdFocusReturn.clear()
                 setControlsVisible(true)
                 focusFirstControl()
                 return true
@@ -1586,11 +1579,11 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_INFO,
             KeyEvent.KEYCODE_GUIDE,
             -> {
-                val wasHidden = osdMode == OsdMode.Hidden
-                setControlsVisible(true)
-                if (wasHidden) {
-                    restoreLastOsdFocusOr { focusFirstControl() }
+                if (osdMode != OsdMode.Hidden) {
+                    setControlsVisible(false)
                 } else {
+                    osdFocusReturn.clear()
+                    setControlsVisible(true)
                     focusFirstControl()
                 }
                 return true
@@ -1650,11 +1643,7 @@ class PlayerActivity : BaseActivity() {
                 }
                 setControlsVisible(true)
                 if (!binding.seekProgress.isFocused) {
-                    if (wasHidden) {
-                        restoreLastOsdFocusOr { focusSeekBar() }
-                    } else {
-                        focusSeekBar()
-                    }
+                    focusSeekBar()
                     return true
                 }
             }
@@ -1678,38 +1667,45 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A,
             -> {
+                if (!isSidePanelVisible() && osdMode == OsdMode.Hidden) {
+                    if (event.repeatCount == 0) {
+                        togglePlayPause(showControls = false, showHint = false)
+                    }
+                    return true
+                }
                 if (!isSidePanelVisible() && binding.seekProgress.isFocused) {
                     if (event.repeatCount == 0) {
-                        togglePlayPauseFromUser()
+                        togglePlayPause(showControls = false, showHint = false)
                     }
                     return true
                 }
                 if (!isSidePanelVisible() && !hasControlsFocus()) {
-                    if (osdMode == OsdMode.Hidden) {
-                        binding.btnPlayPause.performClick()
-                        if (osdMode != OsdMode.Hidden) {
-                            restoreLastOsdFocusOr { focusFirstControl() }
-                        }
-                        return true
-                    }
                     setControlsVisible(true)
-                    restoreLastOsdFocusOr { focusFirstControl() }
-                    return true
-                }
-                if (osdMode == OsdMode.Hidden && !isSidePanelVisible()) {
-                    binding.btnPlayPause.performClick()
-                    if (osdMode != OsdMode.Hidden) {
-                        restoreLastOsdFocusOr { focusFirstControl() }
-                    }
+                    focusFirstControl()
                     return true
                 }
             }
 
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY,
-            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_SPACE,
             -> {
-                binding.btnPlayPause.performClick()
+                if (event.repeatCount == 0) {
+                    togglePlayPause(showControls = false, showHint = false)
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (event.repeatCount == 0) {
+                    setPlayStateOnly(play = true, showHint = false)
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (event.repeatCount == 0) {
+                    setPlayStateOnly(play = false, showHint = false)
+                }
                 return true
             }
 
@@ -2026,9 +2022,25 @@ class PlayerActivity : BaseActivity() {
     }
 
     internal fun shouldShowOsdOnPlaybackToggle(): Boolean {
-        if (isSidePanelVisible()) return true
+        if (isSidePanelVisible()) return false
         if (osdMode != OsdMode.Hidden) return true
-        return BiliClient.prefs.playerTogglePlayStateShowOsd
+        return false
+    }
+
+    internal fun setPlayStateOnly(play: Boolean, showHint: Boolean = false) {
+        val engine = player ?: return
+        if (play && engine.playbackState == Player.STATE_ENDED) {
+            restartCurrentPlaybackFromBeginning(engine = engine, showControls = false, showHint = showHint)
+            return
+        }
+        if (play) {
+            engine.play()
+        } else {
+            engine.pause()
+        }
+        if (showHint) {
+            showSeekHint(if (play) "播放" else "暂停", hold = false)
+        }
     }
 
     internal fun togglePlayPauseFromUser(showHint: Boolean = false) {

@@ -65,7 +65,7 @@ internal fun PlayerActivity.updateDebugOverlay() {
             while (isActive) {
                 binding.tvDebug.text =
                     when (engine) {
-                        is ExoPlayerEngine -> buildDebugText(engine.exoPlayer)
+                        is ExoPlayerEngine -> buildDebugText(engine)
                         is IjkPlayerEngine -> buildDebugText(engine)
                         else -> "-"
                     }
@@ -74,8 +74,10 @@ internal fun PlayerActivity.updateDebugOverlay() {
         }
 }
 
-private fun PlayerActivity.buildDebugText(exo: ExoPlayer): String {
-    updateDebugVideoStatsFromCounters(exo)
+private fun PlayerActivity.buildDebugText(engine: ExoPlayerEngine): String {
+    val exo = engine.exoPlayer
+    val tunnelSnap = engine.tunneledDebugSnapshot()
+    updateDebugVideoStatsFromCounters(exo, tunnelSnap)
     val sb = StringBuilder()
     val state =
         when (exo.playbackState) {
@@ -145,6 +147,13 @@ private fun PlayerActivity.buildDebugText(exo: ExoPlayer): String {
 
     sb.append("dropped=").append(debug.droppedFramesTotal)
     sb.append(" rebuffer=").append(debug.rebufferCount)
+    val tunnelState =
+        when {
+            tunnelSnap.active -> "on"
+            tunnelSnap.requested -> "fallback"
+            else -> "off"
+        }
+    sb.append(" tunnel=").append(tunnelState)
 
     runCatching { binding.danmakuView.getDebugStats() }.getOrNull()?.let { dm ->
         sb.append('\n')
@@ -318,16 +327,33 @@ private fun PlayerActivity.buildDebugDisplayText(): String? {
     return "${w}x${h}@${hzText}"
 }
 
-private fun PlayerActivity.updateDebugVideoStatsFromCounters(exo: ExoPlayer) {
+private fun PlayerActivity.updateDebugVideoStatsFromCounters(
+    exo: ExoPlayer,
+    tunnelSnap: blbl.cat3399.feature.player.engine.TunneledDebugSnapshot,
+) {
     val nowMs = SystemClock.elapsedRealtime()
-    val counters = exo.videoDecoderCounters ?: return
-    counters.ensureUpdated()
+    val counters = exo.videoDecoderCounters
+    counters?.ensureUpdated()
 
-    // Dropped frames: keep the max to avoid going backwards across updates.
-    debug.droppedFramesTotal = maxOf(debug.droppedFramesTotal, counters.droppedBufferCount.toLong())
+    val useTunneledMetrics = tunnelSnap.active && tunnelSnap.renderedFrames > 0L
 
-    // Render fps: derive from rendered output buffers between overlay updates.
-    val count = counters.renderedOutputBufferCount
+    // Dropped frames: in tunneled mode, ExoPlayer's droppedBufferCount is always 0,
+    // so use PTS-gap drop telemetry from OnFrameRenderedListener instead.
+    val droppedNow =
+        if (useTunneledMetrics) {
+            tunnelSnap.gapDrops
+        } else {
+            counters?.droppedBufferCount?.toLong() ?: 0L
+        }
+    debug.droppedFramesTotal = maxOf(debug.droppedFramesTotal, droppedNow)
+
+    // Render fps: derive from rendered output buffers (or tunneled OnFrameRendered callbacks).
+    val count =
+        if (useTunneledMetrics) {
+            tunnelSnap.renderedFrames.toInt()
+        } else {
+            counters?.renderedOutputBufferCount ?: return
+        }
     val lastCount = debug.renderedFramesLastCount
     val lastAt = debug.renderedFramesLastAtMs
     debug.renderedFramesLastCount = count
