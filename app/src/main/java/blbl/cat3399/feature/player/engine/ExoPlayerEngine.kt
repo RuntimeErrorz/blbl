@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
@@ -405,6 +406,18 @@ internal class ExoPlayerEngine(
                             "bitrate=${format.bitrate} channels=${format.channelCount} sampleRate=${format.sampleRate}",
                     )
                 }
+
+                override fun onDrmSessionAcquired(eventTime: AnalyticsListener.EventTime, state: Int) {
+                    AppLog.i("BiliDrm", "onDrmSessionAcquired state=$state")
+                }
+
+                override fun onDrmKeysLoaded(eventTime: AnalyticsListener.EventTime) {
+                    AppLog.i("BiliDrm", "onDrmKeysLoaded")
+                }
+
+                override fun onDrmSessionManagerError(eventTime: AnalyticsListener.EventTime, error: Exception) {
+                    AppLog.e("BiliDrm", "onDrmSessionManagerError", error)
+                }
             },
         )
     }
@@ -565,13 +578,17 @@ internal class ExoPlayerEngine(
         subtitle: MediaItem.SubtitleConfiguration?,
     ): MediaSource {
         val subs = listOfNotNull(subtitle)
+        val sharedDrmManager = BiliWidevineDrm.createSessionManager()
+        val drmProvider = DrmSessionManagerProvider { sharedDrmManager }
         val videoSource =
             DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, videoFactory))
+                .setDrmSessionManagerProvider(drmProvider)
                 .createMediaSource(
                     MediaItem.Builder().setUri(Uri.parse(videoUrl)).setSubtitleConfigurations(subs).build(),
                 )
         val audioSource =
             DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, audioFactory))
+                .setDrmSessionManagerProvider(drmProvider)
                 .createMediaSource(
                     MediaItem.Builder().setUri(Uri.parse(audioUrl)).build(),
                 )
@@ -585,7 +602,9 @@ internal class ExoPlayerEngine(
                 .setUri(Uri.parse(url))
                 .setSubtitleConfigurations(subs)
                 .build()
-        return DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, factory)).createMediaSource(item)
+        return DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, factory))
+            .setDrmSessionManagerProvider { BiliWidevineDrm.createSessionManager() }
+            .createMediaSource(item)
     }
 
     private fun setSeamlessVodDash(
@@ -636,7 +655,10 @@ internal class ExoPlayerEngine(
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 .build()
         setMediaSource(
-            mediaSource = DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item),
+            mediaSource =
+                DefaultMediaSourceFactory(dataSourceFactory)
+                    .setDrmSessionManagerProvider { BiliWidevineDrm.createSessionManager() }
+                    .createMediaSource(item),
             initialPositionMs = initialPositionMs,
         )
         seamlessQualitySource = true
@@ -1129,6 +1151,7 @@ private class HardwareMaxVideoRenderer(
             "HwVideoRenderer",
             "codec=${codecInfo.name} mime=${format.sampleMimeType} " +
                 "res=${format.width}x${format.height} tunnel=$isTunneledFormat " +
+                "crypto=${crypto != null} secure=${codecInfo.secure} " +
                 "audioSession=$audioSessionId srcFps=$srcFps injectedFps=$injectedFps " +
                 "mtkForceFps=${mtkForceFps ?: "auto"} operatingRate=unset priority=0",
         )
