@@ -25,6 +25,14 @@ internal fun PlayerActivity.applyOsdButtonsVisibility() {
     binding.btnPrev.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_PREV)) View.VISIBLE else View.GONE
     binding.btnPlayPause.visibility = View.VISIBLE
     binding.btnNext.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_NEXT)) View.VISIBLE else View.GONE
+    binding.btnSpeed.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_SPEED)) View.VISIBLE else View.GONE
+    binding.btnQuality.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_QUALITY)) View.VISIBLE else View.GONE
+    if (
+        (quickStripMode == PlayerQuickStripMode.SPEED && binding.btnSpeed.visibility != View.VISIBLE) ||
+        (quickStripMode == PlayerQuickStripMode.QUALITY && binding.btnQuality.visibility != View.VISIBLE)
+    ) {
+        hideSpeedQuickStrip(restoreFocusToSpeedButton = false)
+    }
     binding.btnSubtitle.visibility = if (subtitleSupported && enabled.contains(AppPrefs.PLAYER_OSD_BTN_SUBTITLE)) View.VISIBLE else View.GONE
     binding.btnDanmaku.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_DANMAKU)) View.VISIBLE else View.GONE
     binding.btnComments.visibility = if (enabled.contains(AppPrefs.PLAYER_OSD_BTN_COMMENTS)) View.VISIBLE else View.GONE

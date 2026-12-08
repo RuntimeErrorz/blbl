@@ -344,6 +344,59 @@ internal object PlayerUiMode {
             TypedValue.COMPLEX_UNIT_PX,
             scaledPxF(R.dimen.player_time_text_size),
         )
+        run {
+            val speedPadH = scaledPx(R.dimen.player_osd_speed_padding_h)
+            val speedMinW = scaledPx(R.dimen.player_osd_speed_min_width).coerceAtLeast(1)
+            binding.btnSpeed.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                scaledPxF(R.dimen.player_osd_speed_text_size),
+            )
+            if (binding.btnSpeed.minWidth != speedMinW) {
+                binding.btnSpeed.minWidth = speedMinW
+            }
+            if (binding.btnSpeed.paddingLeft != speedPadH || binding.btnSpeed.paddingRight != speedPadH) {
+                binding.btnSpeed.setPadding(speedPadH, 0, speedPadH, 0)
+            }
+            val qualityPadH = scaledPx(R.dimen.player_osd_quality_padding_h)
+            val qualityMinW = scaledPx(R.dimen.player_osd_quality_min_width).coerceAtLeast(1)
+            binding.btnQuality.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                scaledPxF(R.dimen.player_osd_speed_text_size),
+            )
+            if (binding.btnQuality.minWidth != qualityMinW) {
+                binding.btnQuality.minWidth = qualityMinW
+            }
+            if (binding.btnQuality.paddingLeft != qualityPadH || binding.btnQuality.paddingRight != qualityPadH) {
+                binding.btnQuality.setPadding(qualityPadH, 0, qualityPadH, 0)
+            }
+            (binding.btnQuality.layoutParams as? MarginLayoutParams)?.let { lp ->
+                val me = scaledPx(R.dimen.player_osd_quality_margin_end)
+                if (lp.marginEnd != me) {
+                    lp.marginEnd = me
+                    binding.btnQuality.layoutParams = lp
+                }
+            }
+            val stripPadH = scaledPx(R.dimen.player_speed_strip_padding_h)
+            val stripPadV = scaledPx(R.dimen.player_speed_strip_padding_v)
+            if (
+                binding.speedQuickStrip.paddingLeft != stripPadH ||
+                binding.speedQuickStrip.paddingRight != stripPadH ||
+                binding.speedQuickStrip.paddingTop != stripPadV ||
+                binding.speedQuickStrip.paddingBottom != stripPadV
+            ) {
+                binding.speedQuickStrip.setPadding(stripPadH, stripPadV, stripPadH, stripPadV)
+            }
+            (binding.speedQuickStrip.layoutParams as? MarginLayoutParams)?.let { lp ->
+                val ms = scaledPx(R.dimen.player_speed_strip_margin_start)
+                val mb = scaledPx(R.dimen.player_speed_strip_margin_bottom)
+                if (lp.marginStart != ms || lp.bottomMargin != mb) {
+                    lp.marginStart = ms
+                    lp.bottomMargin = mb
+                    binding.speedQuickStrip.layoutParams = lp
+                }
+            }
+            (activity as? PlayerActivity)?.rebuildSpeedQuickStripChips()
+        }
         (binding.tvTime.layoutParams as? MarginLayoutParams)?.let { lp ->
             val me = scaledPx(R.dimen.player_time_margin_end)
             if (lp.marginEnd != me) {

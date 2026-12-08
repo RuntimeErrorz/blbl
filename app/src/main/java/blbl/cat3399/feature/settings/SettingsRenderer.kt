@@ -334,7 +334,12 @@ class SettingsRenderer(
                         if (prefs.playerSeamlessQualitySwitchEnabled) "开" else "关",
                         null,
                     ),
-                    SettingEntry(SettingId.PlayerSpeed, "默认播放速度", String.format(java.util.Locale.US, "%.2fx", prefs.playerSpeed), null),
+                    SettingEntry(
+                        SettingId.PlayerSpeed,
+                        "默认播放速度",
+                        blbl.cat3399.feature.player.PlaybackSettingChoices.formatPlaybackSpeed(prefs.playerSpeed),
+                        null,
+                    ),
                     SettingEntry(
                         SettingId.PlayerShortSeekStepSeconds,
                         "点按快进秒数",
@@ -383,9 +388,9 @@ class SettingsRenderer(
                     SettingEntry(SettingId.PlayerPlaybackMode, "播放模式", SettingsText.playbackModeText(prefs.playerPlaybackMode), null),
                     SettingEntry(
                         SettingId.PlayerSettingsApplyToGlobal,
-                        "播放器设置应用到全局",
-                        if (prefs.playerSettingsApplyToGlobal) "开" else "关",
-                        null,
+                        "播放器设置保存方式",
+                        SettingsText.playerSettingsPersistModeText(prefs.playerSettingsPersistMode),
+                        "智能保存会记住画质/弹幕/字幕等偏好；倍速、调试信息、单集循环仅本次生效",
                     ),
                     SettingEntry(SettingId.SubtitlePreferredLang, "字幕语言", SettingsText.subtitleLangText(prefs.subtitlePreferredLang), null),
                     SettingEntry(SettingId.SubtitleTextSizeSp, "字幕字体大小", prefs.subtitleTextSizeSp.toInt().toString(), null),

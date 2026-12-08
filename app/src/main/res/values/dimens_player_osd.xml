@@ -21,6 +21,23 @@
     <!-- Icon padding: small buttons (like/coin/fav/advanced) -->
     <dimen name="player_osd_pad_small">7.24dp</dimen>
 
+    <!-- Speed & quality pill buttons & floating quick strip -->
+    <dimen name="player_osd_speed_min_width">64dp</dimen>
+    <dimen name="player_osd_speed_padding_h">12dp</dimen>
+    <dimen name="player_osd_speed_text_size">22sp</dimen>
+    <dimen name="player_osd_quality_margin_end">12dp</dimen>
+    <dimen name="player_osd_quality_min_width">68dp</dimen>
+    <dimen name="player_osd_quality_padding_h">12dp</dimen>
+    <dimen name="player_speed_strip_margin_start">16dp</dimen>
+    <dimen name="player_speed_strip_margin_bottom">10dp</dimen>
+    <dimen name="player_speed_strip_padding_h">12dp</dimen>
+    <dimen name="player_speed_strip_padding_v">8dp</dimen>
+    <dimen name="player_speed_strip_chip_height">48dp</dimen>
+    <dimen name="player_speed_strip_chip_min_width">78dp</dimen>
+    <dimen name="player_speed_strip_chip_padding_h">18dp</dimen>
+    <dimen name="player_speed_strip_chip_gap">10dp</dimen>
+    <dimen name="player_speed_strip_chip_text_size">21sp</dimen>
+
     <!-- Top UP quick card -->
     <dimen name="player_up_quick_margin_start">12dp</dimen>
     <dimen name="player_up_quick_margin_top">12dp</dimen>

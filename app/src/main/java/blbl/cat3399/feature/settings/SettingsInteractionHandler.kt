@@ -1257,11 +1257,11 @@ class SettingsInteractionHandler(
                 val options = PlaybackSettingChoices.playbackSpeeds
                 showChoiceDialog(
                     title = "默认播放速度",
-                    items = options.map { String.format(Locale.US, "%.2fx", it) },
-                    current = String.format(Locale.US, "%.2fx", prefs.playerSpeed),
+                    items = options.map(PlaybackSettingChoices::formatPlaybackSpeed),
+                    current = PlaybackSettingChoices.formatPlaybackSpeed(prefs.playerSpeed),
                 ) { selected ->
                     val v = selected.removeSuffix("x").toFloatOrNull()
-                    if (v != null) prefs.playerSpeed = v.coerceIn(0.25f, 3.0f)
+                    if (v != null) prefs.playerSpeed = v.coerceIn(0.25f, 4.0f)
                     renderer.refreshSection(entry.id)
                 }
             }
@@ -1352,8 +1352,24 @@ class SettingsInteractionHandler(
             }
 
             SettingId.PlayerSettingsApplyToGlobal -> {
-                prefs.playerSettingsApplyToGlobal = !prefs.playerSettingsApplyToGlobal
-                renderer.refreshSection(entry.id)
+                val options =
+                    listOf(
+                        AppPrefs.PLAYER_SETTINGS_PERSIST_SMART to "智能保存（推荐）",
+                        AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY to "仅本次生效",
+                        AppPrefs.PLAYER_SETTINGS_PERSIST_ALL to "全部同步全局（含倍速）",
+                    )
+                val checked =
+                    options.indexOfFirst { it.first == prefs.playerSettingsPersistMode }.coerceAtLeast(0)
+                AppPopup.singleChoice(
+                    context = activity,
+                    title = "播放器设置保存方式",
+                    items = options.map { it.second },
+                    checkedIndex = checked,
+                ) { which, _ ->
+                    prefs.playerSettingsPersistMode =
+                        options.getOrNull(which)?.first ?: AppPrefs.PLAYER_SETTINGS_PERSIST_SMART
+                    renderer.refreshSection(entry.id)
+                }
             }
 
             SettingId.PlayerUpQuickCardEnabled -> {
@@ -1494,6 +1510,8 @@ class SettingsInteractionHandler(
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_PLAY_PAUSE to "播放/暂停",
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_PREV to "上一个",
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_NEXT to "下一个",
+                        blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_SPEED to "倍速",
+                        blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_QUALITY to "画质",
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_SUBTITLE to "字幕",
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_DANMAKU to "弹幕",
                         blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_COMMENTS to "评论",
@@ -1708,6 +1726,8 @@ class SettingsInteractionHandler(
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_PREV to "上一个",
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_PLAY_PAUSE to "播放/暂停",
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_NEXT to "下一个",
+                blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_SPEED to "倍速",
+                blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_QUALITY to "画质",
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_SUBTITLE to "字幕",
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_DANMAKU to "弹幕",
                 blbl.cat3399.core.prefs.AppPrefs.PLAYER_OSD_BTN_COMMENTS to "评论",

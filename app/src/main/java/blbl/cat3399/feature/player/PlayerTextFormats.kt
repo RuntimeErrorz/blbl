@@ -53,6 +53,25 @@ internal fun pickAudioIdByPreference(availableAudioIds: List<Int>, desiredAudioI
 
 internal fun qnLabel(qn: Int): String = SettingsText.qnText(qn)
 
+internal fun qnShortLabel(qn: Int): String =
+    when (qn) {
+        129 -> "HDR Vivid"
+        127 -> "8K"
+        126 -> "杜比视界"
+        125 -> "HDR"
+        120 -> "4K"
+        116 -> "1080P60"
+        112 -> "1080P+"
+        100 -> "智能修复"
+        80 -> "1080P"
+        74 -> "720P60"
+        64 -> "720P"
+        32 -> "480P"
+        16 -> "360P"
+        6 -> "240P"
+        else -> if (qn > 0) "${qn}P" else "画质"
+    }
+
 internal fun qnRank(qn: Int): Int {
     val order = intArrayOf(6, 16, 32, 64, 74, 80, 100, 112, 116, 120, 125, 126, 127, 129)
     val idx = order.indexOf(qn)

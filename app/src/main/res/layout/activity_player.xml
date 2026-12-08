@@ -386,7 +386,7 @@
             android:orientation="horizontal"
             android:paddingHorizontal="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/tv_time"
+            app:layout_constraintEnd_toStartOf="@id/btn_quality"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/seek_progress">
 
@@ -429,6 +429,24 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_player_next"
             app:tint="@color/player_button_tint" />
+
+            <TextView
+                android:id="@+id/btn_speed"
+                android:layout_width="wrap_content"
+                android:layout_height="?attr/playerOsdButtonTargetSize"
+                android:layout_marginEnd="?attr/playerOsdGap"
+                android:background="?attr/blblFocusBgRound"
+                android:clickable="true"
+                android:contentDescription="@string/player_btn_speed"
+                android:focusable="true"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="@dimen/player_osd_speed_min_width"
+                android:paddingHorizontal="@dimen/player_osd_speed_padding_h"
+                android:text="1.0x"
+                android:textColor="@color/player_button_tint"
+                android:textSize="@dimen/player_osd_speed_text_size"
+                android:textStyle="bold" />
 
             <ImageButton
                 android:id="@+id/btn_subtitle"
@@ -593,6 +611,28 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/btn_quality"
+            android:layout_width="wrap_content"
+            android:layout_height="?attr/playerOsdButtonTargetSize"
+            android:layout_marginEnd="@dimen/player_osd_quality_margin_end"
+            android:background="?attr/blblFocusBgRound"
+            android:clickable="true"
+            android:contentDescription="@string/player_btn_quality"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:minWidth="@dimen/player_osd_quality_min_width"
+            android:nextFocusUp="@id/seek_progress"
+            android:paddingHorizontal="@dimen/player_osd_quality_padding_h"
+            android:text="@string/player_btn_quality"
+            android:textColor="@color/player_button_tint"
+            android:textSize="@dimen/player_osd_speed_text_size"
+            android:textStyle="bold"
+            app:layout_constraintBottom_toBottomOf="@id/controls_row"
+            app:layout_constraintEnd_toStartOf="@id/tv_time"
+            app:layout_constraintTop_toTopOf="@id/controls_row" />
+
+        <TextView
             android:id="@+id/tv_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -605,6 +645,24 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@id/controls_row" />
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <LinearLayout
+        android:id="@+id/speed_quick_strip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/player_speed_strip_margin_start"
+        android:layout_marginBottom="@dimen/player_speed_strip_margin_bottom"
+        android:background="@drawable/bg_player_speed_strip_panel"
+        android:clickable="true"
+        android:elevation="8dp"
+        android:focusable="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/player_speed_strip_padding_h"
+        android:paddingVertical="@dimen/player_speed_strip_padding_v"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/bottom_bar"
+        app:layout_constraintStart_toStartOf="@id/player_view" />
 
     <blbl.cat3399.feature.player.SegmentedProgressBar
         android:id="@+id/progress_persistent_bottom"

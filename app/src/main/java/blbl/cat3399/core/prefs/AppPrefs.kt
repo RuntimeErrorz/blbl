@@ -699,6 +699,8 @@ class AppPrefs(context: Context) {
                 PLAYER_DOWN_KEY_OSD_FOCUS_PREV,
                 PLAYER_DOWN_KEY_OSD_FOCUS_PLAY_PAUSE,
                 PLAYER_DOWN_KEY_OSD_FOCUS_NEXT,
+                PLAYER_DOWN_KEY_OSD_FOCUS_SPEED,
+                PLAYER_DOWN_KEY_OSD_FOCUS_QUALITY,
                 PLAYER_DOWN_KEY_OSD_FOCUS_SUBTITLE,
                 PLAYER_DOWN_KEY_OSD_FOCUS_DANMAKU,
                 PLAYER_DOWN_KEY_OSD_FOCUS_COMMENTS,
@@ -721,6 +723,8 @@ class AppPrefs(context: Context) {
                     PLAYER_DOWN_KEY_OSD_FOCUS_PREV,
                     PLAYER_DOWN_KEY_OSD_FOCUS_PLAY_PAUSE,
                     PLAYER_DOWN_KEY_OSD_FOCUS_NEXT,
+                    PLAYER_DOWN_KEY_OSD_FOCUS_SPEED,
+                    PLAYER_DOWN_KEY_OSD_FOCUS_QUALITY,
                     PLAYER_DOWN_KEY_OSD_FOCUS_SUBTITLE,
                     PLAYER_DOWN_KEY_OSD_FOCUS_DANMAKU,
                     PLAYER_DOWN_KEY_OSD_FOCUS_COMMENTS,
@@ -816,9 +820,31 @@ class AppPrefs(context: Context) {
         get() = PlayerPlaybackModes.normalize(prefs.getString(KEY_PLAYER_PLAYBACK_MODE, PLAYER_PLAYBACK_MODE_NONE))
         set(value) = prefs.edit().putString(KEY_PLAYER_PLAYBACK_MODE, PlayerPlaybackModes.normalize(value)).apply()
 
+    var playerSettingsPersistMode: String
+        get() {
+            if (prefs.contains(KEY_PLAYER_SETTINGS_PERSIST_MODE)) {
+                return normalizePlayerSettingsPersistMode(prefs.getString(KEY_PLAYER_SETTINGS_PERSIST_MODE, null))
+            }
+            return if (prefs.getBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, false)) {
+                PLAYER_SETTINGS_PERSIST_ALL
+            } else {
+                PLAYER_SETTINGS_PERSIST_SMART
+            }
+        }
+        set(value) {
+            val normalized = normalizePlayerSettingsPersistMode(value)
+            prefs.edit()
+                .putString(KEY_PLAYER_SETTINGS_PERSIST_MODE, normalized)
+                .putBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, normalized == PLAYER_SETTINGS_PERSIST_ALL)
+                .apply()
+        }
+
     var playerSettingsApplyToGlobal: Boolean
-        get() = prefs.getBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, false)
-        set(value) = prefs.edit().putBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, value).apply()
+        get() = playerSettingsPersistMode == PLAYER_SETTINGS_PERSIST_ALL
+        set(value) {
+            playerSettingsPersistMode =
+                if (value) PLAYER_SETTINGS_PERSIST_ALL else PLAYER_SETTINGS_PERSIST_SMART
+        }
 
     var playerUpQuickCardEnabled: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_UP_QUICK_CARD_ENABLED, true)
@@ -832,12 +858,18 @@ class AppPrefs(context: Context) {
             if (!prefs.contains(KEY_PLAYER_OSD_BUTTONS)) return DEFAULT_PLAYER_OSD_BUTTONS
             val stored = loadStringList(KEY_PLAYER_OSD_BUTTONS)
             val normalized = normalizePlayerOsdButtons(stored)
-            return migratePlayerOsdDetailButtonIfNeeded(normalized)
+            val detailMigrated = migratePlayerOsdDetailButtonIfNeeded(normalized)
+            val speedMigrated = migratePlayerOsdSpeedButtonIfNeeded(detailMigrated)
+            return migratePlayerOsdQualityButtonIfNeeded(speedMigrated)
         }
         set(value) {
             saveStringList(KEY_PLAYER_OSD_BUTTONS, normalizePlayerOsdButtons(value))
             // Once user manually configures OSD buttons, never force-enable new buttons again.
-            prefs.edit().putBoolean(KEY_PLAYER_OSD_BUTTONS_DETAIL_MIGRATED, true).apply()
+            prefs.edit()
+                .putBoolean(KEY_PLAYER_OSD_BUTTONS_DETAIL_MIGRATED, true)
+                .putBoolean(KEY_PLAYER_OSD_BUTTONS_SPEED_MIGRATED, true)
+                .putBoolean(KEY_PLAYER_OSD_BUTTONS_QUALITY_MIGRATED, true)
+                .apply()
         }
 
     internal var playerCustomShortcuts: List<PlayerCustomShortcut>
@@ -990,6 +1022,26 @@ class AppPrefs(context: Context) {
         if (normalized.contains(PLAYER_OSD_BTN_DETAIL)) return normalized
 
         val migrated = normalized + PLAYER_OSD_BTN_DETAIL
+        saveStringList(KEY_PLAYER_OSD_BUTTONS, migrated)
+        return migrated
+    }
+
+    private fun migratePlayerOsdSpeedButtonIfNeeded(normalized: List<String>): List<String> {
+        if (prefs.getBoolean(KEY_PLAYER_OSD_BUTTONS_SPEED_MIGRATED, false)) return normalized
+        prefs.edit().putBoolean(KEY_PLAYER_OSD_BUTTONS_SPEED_MIGRATED, true).apply()
+        if (normalized.contains(PLAYER_OSD_BTN_SPEED)) return normalized
+
+        val migrated = normalized + PLAYER_OSD_BTN_SPEED
+        saveStringList(KEY_PLAYER_OSD_BUTTONS, migrated)
+        return migrated
+    }
+
+    private fun migratePlayerOsdQualityButtonIfNeeded(normalized: List<String>): List<String> {
+        if (prefs.getBoolean(KEY_PLAYER_OSD_BUTTONS_QUALITY_MIGRATED, false)) return normalized
+        prefs.edit().putBoolean(KEY_PLAYER_OSD_BUTTONS_QUALITY_MIGRATED, true).apply()
+        if (normalized.contains(PLAYER_OSD_BTN_QUALITY)) return normalized
+
+        val migrated = normalized + PLAYER_OSD_BTN_QUALITY
         saveStringList(KEY_PLAYER_OSD_BUTTONS, migrated)
         return migrated
     }
@@ -1152,9 +1204,12 @@ class AppPrefs(context: Context) {
         private const val KEY_PLAYER_AUDIO_BALANCE_LEVEL = "player_audio_balance_level"
         private const val KEY_PLAYER_PLAYBACK_MODE = "player_playback_mode"
         private const val KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL = "player_settings_apply_to_global"
+        private const val KEY_PLAYER_SETTINGS_PERSIST_MODE = "player_settings_persist_mode"
         private const val KEY_PLAYER_UP_QUICK_CARD_ENABLED = "player_up_quick_card_enabled"
         private const val KEY_PLAYER_OSD_BUTTONS = "player_osd_buttons"
         private const val KEY_PLAYER_OSD_BUTTONS_DETAIL_MIGRATED = "player_osd_buttons_detail_migrated"
+        private const val KEY_PLAYER_OSD_BUTTONS_SPEED_MIGRATED = "player_osd_buttons_speed_migrated"
+        private const val KEY_PLAYER_OSD_BUTTONS_QUALITY_MIGRATED = "player_osd_buttons_quality_migrated"
         private const val KEY_PLAYER_CUSTOM_SHORTCUTS = "player_custom_shortcuts"
         private const val KEY_GRID_SPAN = "grid_span"
         private const val KEY_DYNAMIC_GRID_SPAN = "dynamic_grid_span"
@@ -1277,6 +1332,18 @@ class AppPrefs(context: Context) {
         const val PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND = "parts_list_then_recommend"
         const val PLAYER_PLAYBACK_MODE_RECOMMEND = "recommend"
 
+        const val PLAYER_SETTINGS_PERSIST_SMART = "smart"
+        const val PLAYER_SETTINGS_PERSIST_SESSION_ONLY = "session_only"
+        const val PLAYER_SETTINGS_PERSIST_ALL = "all"
+
+        fun normalizePlayerSettingsPersistMode(value: String?): String {
+            return when (value?.trim()) {
+                PLAYER_SETTINGS_PERSIST_SESSION_ONLY -> PLAYER_SETTINGS_PERSIST_SESSION_ONLY
+                PLAYER_SETTINGS_PERSIST_ALL -> PLAYER_SETTINGS_PERSIST_ALL
+                else -> PLAYER_SETTINGS_PERSIST_SMART
+            }
+        }
+
         val PLAYER_SHORT_SEEK_STEP_SECONDS_OPTIONS: Set<Int> = linkedSetOf(3, 5, 8, 10, 15, 20)
         const val PLAYER_SHORT_SEEK_STEP_SECONDS_DEFAULT = 10
 
@@ -1301,6 +1368,8 @@ class AppPrefs(context: Context) {
         const val PLAYER_OSD_BTN_PREV = "prev"
         const val PLAYER_OSD_BTN_PLAY_PAUSE = "play_pause"
         const val PLAYER_OSD_BTN_NEXT = "next"
+        const val PLAYER_OSD_BTN_SPEED = "speed"
+        const val PLAYER_OSD_BTN_QUALITY = "quality"
         const val PLAYER_OSD_BTN_SUBTITLE = "subtitle"
         const val PLAYER_OSD_BTN_DANMAKU = "danmaku"
         const val PLAYER_OSD_BTN_COMMENTS = "comments"
@@ -1318,6 +1387,8 @@ class AppPrefs(context: Context) {
             listOf(
                 PLAYER_OSD_BTN_PLAY_PAUSE,
                 PLAYER_OSD_BTN_NEXT,
+                PLAYER_OSD_BTN_SPEED,
+                PLAYER_OSD_BTN_QUALITY,
                 PLAYER_OSD_BTN_SUBTITLE,
                 PLAYER_OSD_BTN_DANMAKU,
                 PLAYER_OSD_BTN_COMMENTS,
@@ -1334,6 +1405,8 @@ class AppPrefs(context: Context) {
                 PLAYER_OSD_BTN_PREV,
                 PLAYER_OSD_BTN_PLAY_PAUSE,
                 PLAYER_OSD_BTN_NEXT,
+                PLAYER_OSD_BTN_SPEED,
+                PLAYER_OSD_BTN_QUALITY,
                 PLAYER_OSD_BTN_SUBTITLE,
                 PLAYER_OSD_BTN_DANMAKU,
                 PLAYER_OSD_BTN_COMMENTS,
@@ -1351,6 +1424,8 @@ class AppPrefs(context: Context) {
         const val PLAYER_DOWN_KEY_OSD_FOCUS_PREV = "prev"
         const val PLAYER_DOWN_KEY_OSD_FOCUS_PLAY_PAUSE = "play_pause"
         const val PLAYER_DOWN_KEY_OSD_FOCUS_NEXT = "next"
+        const val PLAYER_DOWN_KEY_OSD_FOCUS_SPEED = "speed"
+        const val PLAYER_DOWN_KEY_OSD_FOCUS_QUALITY = "quality"
         const val PLAYER_DOWN_KEY_OSD_FOCUS_SUBTITLE = "subtitle"
         const val PLAYER_DOWN_KEY_OSD_FOCUS_DANMAKU = "danmaku"
         const val PLAYER_DOWN_KEY_OSD_FOCUS_COMMENTS = "comments"

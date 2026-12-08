@@ -101,7 +101,7 @@ internal object PlayerCustomShortcutCatalog {
             PlayerCustomShortcutAction.ToggleDanmaku -> "弹幕：开/关"
             PlayerCustomShortcutAction.ToggleDebugOverlay -> "调试信息：开/关"
             PlayerCustomShortcutAction.TogglePersistentBottomProgress -> "底部常驻进度条：开/关"
-            is PlayerCustomShortcutAction.SetPlaybackSpeed -> "播放速度：${String.format(Locale.US, "%.2fx", action.speed)}"
+            is PlayerCustomShortcutAction.SetPlaybackSpeed -> "播放速度：${PlaybackSettingChoices.formatPlaybackSpeed(action.speed)}"
             is PlayerCustomShortcutAction.SetResolutionQn -> "分辨率：${qnLabel(action.qn)}"
             is PlayerCustomShortcutAction.SetAudioId -> "音轨：${audioLabel(action.audioId)}"
             is PlayerCustomShortcutAction.SetCodec -> "视频编码：${action.codec}"
@@ -152,9 +152,9 @@ internal object PlayerCustomShortcutCatalog {
             PlayerCustomShortcutAction.TYPE_SET_PLAYBACK_SPEED -> {
                 val options = PlaybackSettingChoices.extendedPlaybackSpeeds
                 val current = (currentAction as? PlayerCustomShortcutAction.SetPlaybackSpeed)?.speed
-                val checked = options.indices.minByOrNull { idx -> abs(options[idx] - (current ?: 1.0f)) } ?: 2
+                val checked = options.indices.minByOrNull { idx -> abs(options[idx] - (current ?: 1.0f)) } ?: 0
                 PlayerCustomShortcutValuePickerConfig(
-                    choices = options.map { PlayerCustomShortcutValueChoice(String.format(Locale.US, "%.2fx", it), PlayerCustomShortcutAction.SetPlaybackSpeed(speed = it)) },
+                    choices = options.map { PlayerCustomShortcutValueChoice(PlaybackSettingChoices.formatPlaybackSpeed(it), PlayerCustomShortcutAction.SetPlaybackSpeed(speed = it)) },
                     checkedIndex = checked,
                 )
             }

@@ -197,6 +197,7 @@ private fun PlayerActivity.applyPlayerCustomShortcut(keyCode: Int, action: Playe
                 current = session.debugEnabled,
                 updateSession = { copy(debugEnabled = it) },
                 syncToGlobal = { playerDebugEnabled = it },
+                persistCategory = PlayerSettingPersistCategory.TEMPORARY,
                 afterApplied = { updateDebugOverlay() },
             )
             val state = if (session.debugEnabled) "开" else "关"
@@ -224,13 +225,7 @@ private fun PlayerActivity.applyPlayerCustomShortcut(keyCode: Int, action: Playe
                     memory.playbackSpeedPrevByKey[keyCode] = current
                     target
                 }
-            applySessionSettingValue(
-                value = next.coerceIn(0.25f, 4.0f),
-                updateSession = { copy(playbackSpeed = it) },
-                syncToGlobal = { playerSpeed = it },
-                afterApplied = { player?.setPlaybackSpeed(it) },
-            )
-            showSeekHint("播放速度：${String.format(Locale.US, "%.2fx", next)}", hold = false)
+            applyPlaybackSpeedSetting(next, showHint = true)
         }
 
         is PlayerCustomShortcutAction.SetResolutionQn -> {

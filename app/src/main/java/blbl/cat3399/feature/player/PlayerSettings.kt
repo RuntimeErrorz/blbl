@@ -80,17 +80,26 @@ private fun settingItem(
 
 private fun Boolean.switchText(): String = if (this) "开" else "关"
 
-private fun PlayerActivity.shouldPersistPlayerSettingsToGlobal(): Boolean = BiliClient.prefs.playerSettingsApplyToGlobal
+private fun steppableSubtitle(value: String): String = "‹ $value ›"
+
+private fun PlayerActivity.shouldPersistPlayerSetting(
+    category: PlayerSettingPersistCategory,
+): Boolean =
+    PlayerSettingsPersistencePolicy.shouldPersist(
+        persistMode = BiliClient.prefs.playerSettingsPersistMode,
+        category = category,
+    )
 
 internal fun <T> PlayerActivity.applySessionSettingValue(
     value: T,
     updateSession: PlayerSessionSettings.(T) -> PlayerSessionSettings,
     syncToGlobal: AppPrefs.(T) -> Unit = {},
+    persistCategory: PlayerSettingPersistCategory = PlayerSettingPersistCategory.PREFERENCE,
     afterApplied: PlayerActivity.(T) -> Unit = {},
     refreshSettingsPanel: Boolean = true,
 ) {
     session = session.updateSession(value)
-    if (shouldPersistPlayerSettingsToGlobal()) {
+    if (shouldPersistPlayerSetting(persistCategory)) {
         BiliClient.prefs.syncToGlobal(value)
     }
     afterApplied(value)
@@ -103,6 +112,7 @@ internal fun <T> PlayerActivity.applyDanmakuSettingValue(
     value: T,
     updateDanmaku: DanmakuSessionSettings.(T) -> DanmakuSessionSettings,
     syncToGlobal: AppPrefs.(T) -> Unit = {},
+    persistCategory: PlayerSettingPersistCategory = PlayerSettingPersistCategory.PREFERENCE,
     afterApplied: PlayerActivity.(T) -> Unit = {},
     refreshSettingsPanel: Boolean = true,
 ) {
@@ -110,6 +120,7 @@ internal fun <T> PlayerActivity.applyDanmakuSettingValue(
         value = value,
         updateSession = { nextValue -> copy(danmaku = danmaku.updateDanmaku(nextValue)) },
         syncToGlobal = syncToGlobal,
+        persistCategory = persistCategory,
         afterApplied = afterApplied,
         refreshSettingsPanel = refreshSettingsPanel,
     )
@@ -119,6 +130,7 @@ internal fun PlayerActivity.toggleSessionSettingFlag(
     current: Boolean,
     updateSession: PlayerSessionSettings.(Boolean) -> PlayerSessionSettings,
     syncToGlobal: AppPrefs.(Boolean) -> Unit = {},
+    persistCategory: PlayerSettingPersistCategory = PlayerSettingPersistCategory.PREFERENCE,
     afterApplied: PlayerActivity.(Boolean) -> Unit = {},
     refreshSettingsPanel: Boolean = true,
 ) {
@@ -126,6 +138,7 @@ internal fun PlayerActivity.toggleSessionSettingFlag(
         value = !current,
         updateSession = updateSession,
         syncToGlobal = syncToGlobal,
+        persistCategory = persistCategory,
         afterApplied = afterApplied,
         refreshSettingsPanel = refreshSettingsPanel,
     )
@@ -151,8 +164,7 @@ private fun PlayerActivity.persistResolutionPreference(prefs: AppPrefs, qn: Int)
     }
     when (currentVideoIsPortrait) {
         true -> prefs.playerPreferredQnPortrait = qn
-        false -> prefs.playerPreferredQn = qn
-        null -> Unit
+        false, null -> prefs.playerPreferredQn = qn
     }
 }
 
@@ -181,17 +193,19 @@ internal fun PlayerActivity.resolvedSubtitleLangCode(): String {
 }
 
 internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
+    val persist = shouldPersistPlayerSetting(PlayerSettingPersistCategory.PREFERENCE)
     session =
-        if (shouldPersistPlayerSettingsToGlobal() && currentVideoIsPortrait != null) {
+        if (persist) {
             session.copy(preferredQn = qn, targetQn = 0)
         } else if (qn == session.preferredQn) {
             session.copy(targetQn = 0)
         } else {
             session.copy(targetQn = qn)
         }
-    if (shouldPersistPlayerSettingsToGlobal()) {
+    if (persist) {
         persistResolutionPreference(BiliClient.prefs, qn)
     }
+    updateQualityButtonUi()
     val engine = player
     pendingResolutionSuccessHintQn = qn.takeIf { it != session.actualQn }
     AppLog.i(
@@ -219,15 +233,16 @@ internal fun PlayerActivity.applyResolutionSetting(qn: Int) {
 }
 
 internal fun PlayerActivity.applyAudioTrackSetting(id: Int) {
+    val persist = shouldPersistPlayerSetting(PlayerSettingPersistCategory.PREFERENCE)
     session =
-        if (shouldPersistPlayerSettingsToGlobal()) {
+        if (persist) {
             session.copy(preferAudioId = id, targetAudioId = 0)
         } else if (id == session.preferAudioId) {
             session.copy(targetAudioId = 0)
         } else {
             session.copy(targetAudioId = id)
         }
-    if (shouldPersistPlayerSettingsToGlobal()) {
+    if (persist) {
         BiliClient.prefs.playerPreferredAudioId = id
     }
     reloadStream(keepPosition = true)
@@ -239,8 +254,13 @@ internal fun PlayerActivity.applyPlaybackModeSetting(
     engine: BlblPlayerEngine,
 ) {
     val normalized = PlayerPlaybackModes.normalize(pickedCode)
+    val persist =
+        PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
+            persistMode = BiliClient.prefs.playerSettingsPersistMode,
+            pickedModeCode = normalized,
+        )
     val defaultCode =
-        if (shouldPersistPlayerSettingsToGlobal() && !isPgcLikePlayback()) {
+        if (persist && !isPgcLikePlayback()) {
             normalized
         } else {
             defaultPlaybackModeCode()
@@ -251,7 +271,7 @@ internal fun PlayerActivity.applyPlaybackModeSetting(
         } else {
             session.copy(playbackModeOverride = normalized)
         }
-    if (shouldPersistPlayerSettingsToGlobal()) {
+    if (persist) {
         BiliClient.prefs.playerPlaybackMode = normalized
     }
     applyPlaybackMode(engine)
@@ -289,14 +309,15 @@ internal fun PlayerActivity.applySubtitleLanguageSetting(
     exo: ExoPlayer,
 ) {
     val normalized = pickedCode.trim().ifBlank { "auto" }
+    val persist = shouldPersistPlayerSetting(PlayerSettingPersistCategory.TEMPORARY)
     val defaultCode = defaultSubtitleLangCode()
     session =
-        if (shouldPersistPlayerSettingsToGlobal() || normalized.equals(defaultCode, ignoreCase = true)) {
+        if (persist || normalized.equals(defaultCode, ignoreCase = true)) {
             session.copy(subtitleLangOverride = null)
         } else {
             session.copy(subtitleLangOverride = normalized)
         }
-    if (shouldPersistPlayerSettingsToGlobal()) {
+    if (persist) {
         BiliClient.prefs.subtitlePreferredLang = normalized
     }
     refreshSettingsPanel()
@@ -415,6 +436,7 @@ internal fun PlayerActivity.handleSettingsItemClick(item: PlayerSettingsAdapter.
                 current = session.debugEnabled,
                 updateSession = { copy(debugEnabled = it) },
                 syncToGlobal = { playerDebugEnabled = it },
+                persistCategory = PlayerSettingPersistCategory.TEMPORARY,
                 afterApplied = { updateDebugOverlay() },
             )
         PlayerSettingKeys.PERSISTENT_BOTTOM_PROGRESS ->
@@ -425,12 +447,13 @@ internal fun PlayerActivity.handleSettingsItemClick(item: PlayerSettingsAdapter.
                 afterApplied = { updatePersistentBottomProgressBarVisibility() },
             )
 
-        PlayerSettingKeys.PERSISTENT_CLOCK -> {
-            val appPrefs = BiliClient.prefs
-            appPrefs.playerPersistentClockEnabled = !appPrefs.playerPersistentClockEnabled
-            updateClockVisibility()
-            refreshSettingsPanel()
-        }
+        PlayerSettingKeys.PERSISTENT_CLOCK ->
+            toggleSessionSettingFlag(
+                current = session.persistentClockEnabled,
+                updateSession = { copy(persistentClockEnabled = it) },
+                syncToGlobal = { playerPersistentClockEnabled = it },
+                afterApplied = { updateClockVisibility() },
+            )
 
         else -> AppToast.show(this, "暂未实现：${item.title}")
     }
@@ -516,12 +539,16 @@ private fun PlayerActivity.buildRootSettingsItems(
     return listOfNotNull(
         settingItem(PlayerSettingKeys.RESOLUTION, "分辨率", resolutionSubtitle()),
         settingItem(PlayerSettingKeys.AUDIO_TRACK, "音轨", audioSubtitle()),
-        settingItem(PlayerSettingKeys.CODEC, "视频编码", session.preferCodec),
-        settingItem(PlayerSettingKeys.PLAYBACK_SPEED, "播放速度", String.format(Locale.US, "%.2fx", session.playbackSpeed)),
+        settingItem(PlayerSettingKeys.CODEC, "视频编码", steppableSubtitle(session.preferCodec)),
+        settingItem(
+            PlayerSettingKeys.PLAYBACK_SPEED,
+            "播放速度",
+            steppableSubtitle(PlaybackSettingChoices.formatPlaybackSpeed(session.playbackSpeed)),
+        ),
         settingItem(PlayerSettingKeys.PLAYBACK_MODE, "播放模式", playbackModeSubtitle()),
         subtitleSupported.takeIf { it }?.let { settingItem(PlayerSettingKeys.SUBTITLE_MENU, "字幕设置", ">") },
         settingItem(PlayerSettingKeys.DANMAKU_MENU, "弹幕设置", ">"),
-        settingItem(PlayerSettingKeys.AUDIO_BALANCE, "音频平衡", session.audioBalanceLevel.label),
+        settingItem(PlayerSettingKeys.AUDIO_BALANCE, "音频平衡", steppableSubtitle(session.audioBalanceLevel.label)),
         settingItem(
             PlayerSettingKeys.PERSISTENT_BOTTOM_PROGRESS,
             "底部常驻进度条",
@@ -530,7 +557,7 @@ private fun PlayerActivity.buildRootSettingsItems(
         settingItem(
             PlayerSettingKeys.PERSISTENT_CLOCK,
             "常驻时间显示",
-            BiliClient.prefs.playerPersistentClockEnabled.switchText(),
+            session.persistentClockEnabled.switchText(),
         ),
         settingItem(PlayerSettingKeys.PLAYER_ENGINE, "播放器内核", playerEngineSubtitle()),
         settingItem(PlayerSettingKeys.DEBUG_INFO, "调试信息", session.debugEnabled.switchText()),
@@ -541,16 +568,20 @@ private fun PlayerActivity.buildSubtitleSettingsItems(): List<PlayerSettingsAdap
     return listOf(
         settingItem(PlayerSettingKeys.SUBTITLE_ENABLED, "字幕开关", session.subtitleEnabled.switchText()),
         settingItem(PlayerSettingKeys.SUBTITLE_LANG, "字幕语言", subtitleLangSubtitle()),
-        settingItem(PlayerSettingKeys.SUBTITLE_TEXT_SIZE, "字幕字体大小", session.subtitleTextSizeSp.toInt().toString()),
+        settingItem(
+            PlayerSettingKeys.SUBTITLE_TEXT_SIZE,
+            "字幕字体大小",
+            steppableSubtitle(session.subtitleTextSizeSp.toInt().toString()),
+        ),
         settingItem(
             PlayerSettingKeys.SUBTITLE_BOTTOM_PADDING,
             "字幕底部间距",
-            subtitleBottomPaddingText(session.subtitleBottomPaddingFraction),
+            steppableSubtitle(subtitleBottomPaddingText(session.subtitleBottomPaddingFraction)),
         ),
         settingItem(
             PlayerSettingKeys.SUBTITLE_BACKGROUND_OPACITY,
             "字幕背景透明度",
-            subtitleBackgroundOpacityText(session.subtitleBackgroundOpacity),
+            steppableSubtitle(subtitleBackgroundOpacityText(session.subtitleBackgroundOpacity)),
         ),
     )
 }
@@ -558,17 +589,41 @@ private fun PlayerActivity.buildSubtitleSettingsItems(): List<PlayerSettingsAdap
 private fun PlayerActivity.buildDanmakuSettingsItems(): List<PlayerSettingsAdapter.SettingItem> {
     return listOf(
         settingItem(PlayerSettingKeys.DANMAKU_ENABLED, "弹幕开关", session.danmaku.enabled.switchText()),
-        settingItem(PlayerSettingKeys.DANMAKU_SPEED, "弹幕速度", session.danmaku.speedLevel.toString()),
-        settingItem(PlayerSettingKeys.DANMAKU_OPACITY, "弹幕透明度", String.format(Locale.US, "%.2f", session.danmaku.opacity)),
-        settingItem(PlayerSettingKeys.DANMAKU_TEXT_SIZE, "弹幕字体大小", session.danmaku.textSizeSp.toInt().toString()),
-        settingItem(PlayerSettingKeys.DANMAKU_AREA, "弹幕占屏比", areaText(session.danmaku.area)),
-        settingItem(PlayerSettingKeys.DANMAKU_STROKE_WIDTH, "弹幕文字描边粗细", session.danmaku.strokeWidthPx.toString()),
-        settingItem(PlayerSettingKeys.DANMAKU_FONT_WEIGHT, "字体粗细", danmakuFontWeightText(session.danmaku.fontWeight)),
-        settingItem(PlayerSettingKeys.DANMAKU_LANE_DENSITY, "轨道密度", danmakuLaneDensityText(session.danmaku.laneDensity)),
+        settingItem(PlayerSettingKeys.DANMAKU_SPEED, "弹幕速度", steppableSubtitle(session.danmaku.speedLevel.toString())),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_OPACITY,
+            "弹幕透明度",
+            steppableSubtitle(String.format(Locale.US, "%.2f", session.danmaku.opacity)),
+        ),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_TEXT_SIZE,
+            "弹幕字体大小",
+            steppableSubtitle(session.danmaku.textSizeSp.toInt().toString()),
+        ),
+        settingItem(PlayerSettingKeys.DANMAKU_AREA, "弹幕占屏比", steppableSubtitle(areaText(session.danmaku.area))),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_STROKE_WIDTH,
+            "弹幕文字描边粗细",
+            steppableSubtitle(session.danmaku.strokeWidthPx.toString()),
+        ),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_FONT_WEIGHT,
+            "字体粗细",
+            steppableSubtitle(danmakuFontWeightText(session.danmaku.fontWeight)),
+        ),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_LANE_DENSITY,
+            "轨道密度",
+            steppableSubtitle(danmakuLaneDensityText(session.danmaku.laneDensity)),
+        ),
         settingItem(PlayerSettingKeys.DANMAKU_FOLLOW_BILI_SHIELD, "跟随B站弹幕屏蔽", session.danmaku.followBiliShield.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_SHOW_HIGH_LIKE_ICON, "显示高赞弹幕图标", session.danmaku.showHighLikeIcon.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_AI_SHIELD_ENABLED, "智能云屏蔽", session.danmaku.aiShieldEnabled.switchText()),
-        settingItem(PlayerSettingKeys.DANMAKU_AI_SHIELD_LEVEL, "智能云屏蔽等级", aiLevelText(session.danmaku.aiShieldLevel)),
+        settingItem(
+            PlayerSettingKeys.DANMAKU_AI_SHIELD_LEVEL,
+            "智能云屏蔽等级",
+            steppableSubtitle(aiLevelText(session.danmaku.aiShieldLevel)),
+        ),
         settingItem(PlayerSettingKeys.DANMAKU_ALLOW_SCROLL, "允许滚动弹幕", session.danmaku.allowScroll.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_ALLOW_TOP, "允许顶部悬停弹幕", session.danmaku.allowTop.switchText()),
         settingItem(PlayerSettingKeys.DANMAKU_ALLOW_BOTTOM, "允许底部悬停弹幕", session.danmaku.allowBottom.switchText()),
@@ -758,21 +813,276 @@ internal fun PlayerActivity.showCodecDialog() {
     }
 }
 
+internal fun PlayerActivity.applyPlaybackSpeedSetting(
+    speed: Float,
+    showHint: Boolean = false,
+) {
+    val safeSpeed = speed.takeIf { it.isFinite() }?.coerceIn(0.25f, 4.0f) ?: 1.0f
+    applySessionSettingValue(
+        value = safeSpeed,
+        updateSession = { copy(playbackSpeed = it) },
+        syncToGlobal = { playerSpeed = it },
+        persistCategory = PlayerSettingPersistCategory.TEMPORARY,
+        afterApplied = { nextSpeed ->
+            player?.setPlaybackSpeed(nextSpeed)
+            updateSpeedButtonUi()
+            updateSpeedQuickStripSelectionUi()
+            if (showHint) {
+                showSeekHint("播放速度：${PlaybackSettingChoices.formatPlaybackSpeed(nextSpeed)}", hold = false)
+            }
+        },
+    )
+}
+
+internal fun PlayerActivity.isSettingsItemSteppable(key: String): Boolean {
+    return when (key) {
+        PlayerSettingKeys.PLAYBACK_SPEED,
+        PlayerSettingKeys.CODEC,
+        PlayerSettingKeys.AUDIO_BALANCE,
+        PlayerSettingKeys.SUBTITLE_TEXT_SIZE,
+        PlayerSettingKeys.SUBTITLE_BOTTOM_PADDING,
+        PlayerSettingKeys.SUBTITLE_BACKGROUND_OPACITY,
+        PlayerSettingKeys.DANMAKU_SPEED,
+        PlayerSettingKeys.DANMAKU_OPACITY,
+        PlayerSettingKeys.DANMAKU_TEXT_SIZE,
+        PlayerSettingKeys.DANMAKU_AREA,
+        PlayerSettingKeys.DANMAKU_STROKE_WIDTH,
+        PlayerSettingKeys.DANMAKU_FONT_WEIGHT,
+        PlayerSettingKeys.DANMAKU_LANE_DENSITY,
+        PlayerSettingKeys.DANMAKU_AI_SHIELD_LEVEL,
+        -> true
+
+        else -> false
+    }
+}
+
+internal fun PlayerActivity.stepFocusedSettingsItem(delta: Int): Boolean {
+    if (!isSettingsPanelVisible() || delta == 0) return false
+    val key = currentSettingsFocusKey() ?: return false
+    if (!isSettingsItemSteppable(key)) return false
+    return handleSettingsItemStep(key = key, delta = delta)
+}
+
+internal fun PlayerActivity.handleSettingsItemStep(
+    key: String,
+    delta: Int,
+): Boolean {
+    if (delta == 0) return false
+
+    fun <T> stepList(
+        options: List<T>,
+        currentIndex: Int,
+        apply: (T) -> Unit,
+    ): Boolean {
+        if (options.isEmpty()) return true
+        val safeIdx = currentIndex.coerceIn(0, options.lastIndex)
+        val nextIdx = (safeIdx + delta).coerceIn(0, options.lastIndex)
+        if (nextIdx != safeIdx) {
+            apply(options[nextIdx])
+        }
+        return true
+    }
+
+    return when (key) {
+        PlayerSettingKeys.PLAYBACK_SPEED -> {
+            val options = PlaybackSettingChoices.playbackSpeeds
+            val currentIdx = options.indices.minByOrNull { abs(options[it] - session.playbackSpeed) } ?: 0
+            stepList(options, currentIdx) { nextSpeed ->
+                applyPlaybackSpeedSetting(nextSpeed, showHint = true)
+            }
+        }
+
+        PlayerSettingKeys.CODEC -> {
+            val options = listOf("AVC", "HEVC", "AV1")
+            val currentIdx = options.indexOf(session.preferCodec).coerceAtLeast(0)
+            stepList(options, currentIdx) { nextCodec ->
+                applySessionSettingValue(
+                    value = nextCodec,
+                    updateSession = { copy(preferCodec = it) },
+                    syncToGlobal = { playerPreferredCodec = it },
+                    afterApplied = { reloadStream(keepPosition = true) },
+                )
+            }
+        }
+
+        PlayerSettingKeys.AUDIO_BALANCE -> {
+            val options = AudioBalanceLevel.ordered
+            val currentIdx = options.indexOf(session.audioBalanceLevel).coerceAtLeast(0)
+            stepList(options, currentIdx) { nextLevel ->
+                applySessionSettingValue(
+                    value = nextLevel,
+                    updateSession = { copy(audioBalanceLevel = it) },
+                    syncToGlobal = { playerAudioBalanceLevel = it.prefValue },
+                    afterApplied = { level ->
+                        val engine = player
+                        if (engine is ExoPlayerEngine) {
+                            engine.setAudioBalanceLevel(level)
+                            AppToast.show(this, "音频平衡：${level.label}")
+                        } else {
+                            AppToast.show(this, "当前播放器内核不支持音频平衡")
+                        }
+                    },
+                )
+            }
+        }
+
+        PlayerSettingKeys.SUBTITLE_TEXT_SIZE -> {
+            val options = PlaybackSettingChoices.subtitleTextSizes
+            val currentIdx = options.indices.minByOrNull { abs(options[it].toFloat() - session.subtitleTextSizeSp) } ?: 0
+            stepList(options, currentIdx) { picked ->
+                applySessionSettingValue(
+                    value = picked.toFloat().coerceIn(10f, 60f),
+                    updateSession = { copy(subtitleTextSizeSp = it) },
+                    syncToGlobal = { subtitleTextSizeSp = it },
+                    afterApplied = { applySubtitleTextSize() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.SUBTITLE_BOTTOM_PADDING -> {
+            val options = PlaybackSettingChoices.subtitleBottomPaddingPercents
+            val currentIdx = options.indices.minByOrNull { abs(options[it] / 100f - session.subtitleBottomPaddingFraction) } ?: 0
+            stepList(options, currentIdx) { percent ->
+                applySessionSettingValue(
+                    value = (percent / 100f).coerceIn(0f, 0.30f),
+                    updateSession = { copy(subtitleBottomPaddingFraction = it) },
+                    syncToGlobal = { subtitleBottomPaddingFraction = it },
+                    afterApplied = { applySubtitleStyle() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.SUBTITLE_BACKGROUND_OPACITY -> {
+            val options = PlaybackSettingChoices.subtitleBackgroundOpacities.asReversed()
+            val currentIdx = options.indices.minByOrNull { abs(options[it] - session.subtitleBackgroundOpacity) } ?: 0
+            stepList(options, currentIdx) { picked ->
+                applySessionSettingValue(
+                    value = picked.coerceIn(0f, 1.0f),
+                    updateSession = { copy(subtitleBackgroundOpacity = it) },
+                    syncToGlobal = { subtitleBackgroundOpacity = it },
+                    afterApplied = { applySubtitleStyle() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_SPEED -> {
+            val options = PlaybackSettingChoices.danmakuSpeeds
+            val currentIdx = options.indexOf(session.danmaku.speedLevel).takeIf { it >= 0 } ?: 3
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked.coerceIn(1, 10),
+                    updateDanmaku = { copy(speedLevel = it) },
+                    syncToGlobal = { danmakuSpeed = it },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_OPACITY -> {
+            val options = PlaybackSettingChoices.danmakuOpacities.asReversed()
+            val currentIdx = options.indices.minByOrNull { abs(options[it] - session.danmaku.opacity) } ?: options.lastIndex
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked.coerceIn(0.05f, 1.0f),
+                    updateDanmaku = { copy(opacity = it) },
+                    syncToGlobal = { danmakuOpacity = it },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_TEXT_SIZE -> {
+            val options = PlaybackSettingChoices.danmakuTextSizes
+            val currentIdx = options.indices.minByOrNull { abs(options[it].toFloat() - session.danmaku.textSizeSp) } ?: 0
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked.toFloat().coerceIn(10f, 60f),
+                    updateDanmaku = { copy(textSizeSp = it) },
+                    syncToGlobal = { danmakuTextSizeSp = it },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_AREA -> {
+            val options = PlaybackSettingChoices.danmakuAreas
+            val currentIdx = options.indices.minByOrNull { abs(options[it].first - session.danmaku.area) } ?: options.lastIndex
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = AppPrefs.normalizeDanmakuArea(picked.first),
+                    updateDanmaku = { copy(area = it) },
+                    syncToGlobal = { danmakuArea = it },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_STROKE_WIDTH -> {
+            val options = PlaybackSettingChoices.danmakuStrokeWidths
+            val currentIdx = options.indexOf(session.danmaku.strokeWidthPx).takeIf { it >= 0 } ?: 0
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked,
+                    updateDanmaku = { copy(strokeWidthPx = it) },
+                    syncToGlobal = { danmakuStrokeWidthPx = it },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_FONT_WEIGHT -> {
+            val options = PlaybackSettingChoices.danmakuFontWeights
+            val currentIdx = options.indexOf(session.danmaku.fontWeight).takeIf { it >= 0 } ?: 1
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked,
+                    updateDanmaku = { copy(fontWeight = it) },
+                    syncToGlobal = { danmakuFontWeight = it.prefValue },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_LANE_DENSITY -> {
+            val options = PlaybackSettingChoices.danmakuLaneDensities
+            val currentIdx = options.indexOf(session.danmaku.laneDensity).takeIf { it >= 0 } ?: 1
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked,
+                    updateDanmaku = { copy(laneDensity = it) },
+                    syncToGlobal = { danmakuLaneDensity = it.prefValue },
+                    afterApplied = { binding.danmakuView.invalidate() },
+                )
+            }
+        }
+
+        PlayerSettingKeys.DANMAKU_AI_SHIELD_LEVEL -> {
+            val options = PlaybackSettingChoices.aiShieldLevels
+            val currentIdx = options.indexOf(session.danmaku.aiShieldLevel.coerceIn(1, 10)).takeIf { it >= 0 } ?: 2
+            stepList(options, currentIdx) { picked ->
+                applyDanmakuSettingValue(
+                    value = picked.coerceIn(1, 10),
+                    updateDanmaku = { copy(aiShieldLevel = it) },
+                    syncToGlobal = { danmakuAiShieldLevel = it },
+                    afterApplied = { reloadDanmakuForCurrentSession() },
+                )
+            }
+        }
+
+        else -> false
+    }
+}
+
 internal fun PlayerActivity.showSpeedDialog() {
     val options = PlaybackSettingChoices.playbackSpeeds
-    val current = options.indexOf(session.playbackSpeed).takeIf { it >= 0 } ?: 2
+    val current = options.indices.minByOrNull { abs(options[it] - session.playbackSpeed) } ?: 0
     showSettingsChoiceDialog(
         title = "播放速度",
         options = options,
         checkedIndex = current,
-        label = { String.format(Locale.US, "%.2fx", it) },
+        label = PlaybackSettingChoices::formatPlaybackSpeed,
     ) { v ->
-        applySessionSettingValue(
-            value = v.coerceIn(0.25f, 4.0f),
-            updateSession = { copy(playbackSpeed = it) },
-            syncToGlobal = { playerSpeed = it },
-            afterApplied = { player?.setPlaybackSpeed(it) },
-        )
+        applyPlaybackSpeedSetting(v)
     }
 }
 

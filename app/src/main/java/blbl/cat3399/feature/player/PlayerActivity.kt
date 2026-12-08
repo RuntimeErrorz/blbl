@@ -218,6 +218,8 @@ class PlayerActivity : BaseActivity() {
 
     internal var osdMode: OsdMode = OsdMode.Hidden
     internal var menuRevealedPanelSessionActive: Boolean = false
+    internal var quickStripMode: PlayerQuickStripMode = PlayerQuickStripMode.NONE
+    internal var suppressSpeedStripFocusApply: Boolean = false
 
     internal var currentBvid: String = ""
     internal var currentCid: Long = -1L
@@ -257,6 +259,8 @@ class PlayerActivity : BaseActivity() {
     internal var partsListFetchJob: kotlinx.coroutines.Job? = null
     internal var partsListFetchToken: Int = 0
     internal lateinit var session: PlayerSessionSettings
+
+    internal fun isSessionInitialized(): Boolean = ::session.isInitialized
     internal var settingsPanelMenu: PlayerSettingsMenu = PlayerSettingsMenu.ROOT
     internal var bottomCardPanelKind: PlayerVideoListKind = PlayerVideoListKind.PAGE
     internal var bottomCardPanelPreferContentFocus: Boolean = false
@@ -808,6 +812,7 @@ class PlayerActivity : BaseActivity() {
             subtitleBackgroundOpacity = prefs.subtitleBackgroundOpacity,
             audioBalanceLevel = AudioBalanceLevel.fromPrefValue(prefs.playerAudioBalanceLevel),
             persistentBottomProgressEnabled = prefs.playerPersistentBottomProgressEnabled,
+            persistentClockEnabled = prefs.playerPersistentClockEnabled,
             danmaku = DanmakuSessionSettings(
                 enabled = prefs.danmakuEnabled,
                 opacity = prefs.danmakuOpacity,
@@ -856,6 +861,7 @@ class PlayerActivity : BaseActivity() {
             session = session.copy(engineKind = engineKind)
         }
         updatePersistentBottomProgressBarVisibility()
+        updateClockVisibility()
         val engine: BlblPlayerEngine =
             when (engineKind) {
                 PlayerEngineKind.IjkPlayer -> {
@@ -1097,7 +1103,10 @@ class PlayerActivity : BaseActivity() {
                                 false
                             }
 
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                stepFocusedSettingsItem(delta = +1)
+                                true
+                            }
 
                             else -> false
                         }
@@ -1419,6 +1428,7 @@ class PlayerActivity : BaseActivity() {
         binding.btnBack.isFocusable = false
         binding.btnBack.isFocusableInTouchMode = false
         updatePersistentBottomProgressBarVisibility()
+        updateClockVisibility()
         (binding.recyclerSettings.adapter as? PlayerSettingsAdapter)?.let { refreshSettings(it) }
         consumeTransientPlaybackResumeIfNeeded()
     }
@@ -1618,6 +1628,10 @@ class PlayerActivity : BaseActivity() {
                     )
                     return onSidePanelBackPressed()
                 }
+                if (isSpeedQuickStripVisible()) {
+                    hideSpeedQuickStrip(restoreFocusToSpeedButton = true)
+                    return true
+                }
                 if (osdMode != OsdMode.Hidden) {
                     exitTraceLog("back:down action=hide_osd", "osd=$osdMode")
                     setControlsVisible(false)
@@ -1634,7 +1648,7 @@ class PlayerActivity : BaseActivity() {
             }
 
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (isSidePanelVisible()) return super.dispatchKeyEvent(event)
+                if (isSidePanelVisible() || isSpeedQuickStripVisible()) return super.dispatchKeyEvent(event)
                 val wasHidden = osdMode == OsdMode.Hidden
                 // TV-style shortcut: when OSD is hidden, UP directly opens the playlist (video list)
                 // instead of first bringing up the OSD.
@@ -1725,6 +1739,9 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_BUTTON_L2,
             -> {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && isSidePanelVisible()) {
+                    if (isSettingsPanelVisible() && stepFocusedSettingsItem(delta = -1)) {
+                        return true
+                    }
                     val panelRoot =
                         when {
                             isCommentsPanelVisible() -> binding.commentsPanel
@@ -2067,6 +2084,14 @@ class PlayerActivity : BaseActivity() {
 
     private fun initControls(engine: BlblPlayerEngine) {
         initTouchGestures()
+        initSpeedQuickStrip()
+
+        binding.btnSpeed.setOnClickListener {
+            toggleSpeedQuickStrip()
+        }
+        binding.btnQuality.setOnClickListener {
+            toggleQualityQuickStrip()
+        }
 
         binding.btnAdvanced.setOnClickListener {
             toggleSettingsPanel()
@@ -3615,6 +3640,7 @@ class PlayerActivity : BaseActivity() {
         }
 
         if (changed) {
+            updateQualityButtonUi()
             refreshSettings(binding.recyclerSettings.adapter as PlayerSettingsAdapter)
         }
     }
@@ -3634,6 +3660,7 @@ class PlayerActivity : BaseActivity() {
         }
 
         if (changed) {
+            updateQualityButtonUi()
             refreshSettings(binding.recyclerSettings.adapter as PlayerSettingsAdapter)
         }
     }

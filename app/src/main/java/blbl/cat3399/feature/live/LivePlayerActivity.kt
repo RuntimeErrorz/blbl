@@ -271,6 +271,9 @@ class LivePlayerActivity : BaseActivity() {
         binding.tvSeekHint.visibility = View.GONE
         binding.btnPrev.visibility = View.GONE
         binding.btnNext.visibility = View.GONE
+        binding.btnSpeed.visibility = View.GONE
+        binding.btnQuality.visibility = View.GONE
+        binding.speedQuickStrip.visibility = View.GONE
         binding.tvOnline.visibility = View.GONE
         binding.llTitleMeta.visibility = View.GONE
         binding.btnUp.visibility = View.GONE

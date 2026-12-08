@@ -81,6 +81,7 @@ internal fun PlayerActivity.setControlsVisible(visible: Boolean) {
     if (show) {
         applyBottomBarFullLayout()
     } else {
+        hideSpeedQuickStrip(restoreFocusToSpeedButton = false)
         hideVideoShotPreviewNow()
     }
     syncPlayerInfoPanelVisibility()
@@ -92,7 +93,9 @@ internal fun PlayerActivity.setControlsVisible(visible: Boolean) {
 internal fun PlayerActivity.isTopBarContentVisible(): Boolean = osdMode != PlayerActivity.OsdMode.Hidden
 
 internal fun PlayerActivity.updateClockVisibility() {
-    val showClock = isTopBarContentVisible() || BiliClient.prefs.playerPersistentClockEnabled
+    val persistentClock =
+        if (isSessionInitialized()) session.persistentClockEnabled else BiliClient.prefs.playerPersistentClockEnabled
+    val showClock = isTopBarContentVisible() || persistentClock
     binding.tvClock.visibility = if (showClock) View.VISIBLE else View.GONE
 }
 
@@ -200,6 +203,7 @@ internal fun PlayerActivity.ensureBottomBarConstraintSets() {
             set.clone(binding.bottomBar)
             set.setVisibility(R.id.controls_row, View.VISIBLE)
             set.setVisibility(R.id.tv_time, View.VISIBLE)
+            set.setVisibilityMode(R.id.btn_quality, ConstraintSet.VISIBILITY_MODE_IGNORE)
         }
 }
 
@@ -336,6 +340,7 @@ internal fun PlayerActivity.hasControlsFocus(): Boolean =
     binding.topBar.hasFocus() ||
         binding.cardUpQuick.hasFocus() ||
         binding.bottomBar.hasFocus() ||
+        binding.speedQuickStrip.hasFocus() ||
         binding.sponsorSubmitPanel.hasFocus() ||
         binding.playerInfoPanel.hasFocus() ||
         binding.settingsPanel.hasFocus() ||
@@ -345,6 +350,7 @@ internal fun PlayerActivity.hasControlsFocusOutsideSeekBar(): Boolean {
     if (osdMode != PlayerActivity.OsdMode.Full) return false
     return binding.topBar.hasFocus() ||
         binding.cardUpQuick.hasFocus() ||
+        binding.speedQuickStrip.hasFocus() ||
         (binding.bottomBar.hasFocus() && !binding.seekProgress.isFocused)
 }
 
@@ -380,6 +386,8 @@ internal fun PlayerActivity.focusDownKeyOsdTargetControl() {
         when (BiliClient.prefs.playerDownKeyOsdFocusTarget) {
             AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_PREV -> binding.btnPrev
             AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_NEXT -> binding.btnNext
+            AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_SPEED -> binding.btnSpeed
+            AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_QUALITY -> binding.btnQuality
             AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_SUBTITLE -> binding.btnSubtitle
             AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_DANMAKU -> binding.btnDanmaku
             AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_COMMENTS -> binding.btnComments

@@ -278,6 +278,7 @@ internal fun PlayerActivity.resetPlaybackStateForNewMedia(
     binding.settingsPanel.visibility = View.GONE
     binding.commentsPanel.visibility = View.GONE
     binding.playerInfoPanel.visibility = View.GONE
+    hideSpeedQuickStrip(restoreFocusToSpeedButton = false)
     hideBottomCardPanel(finalizeOverlaySession = false)
     hideSponsorSubmitPanel(restorePlayback = false)
     menuRevealedPanelSessionActive = false
@@ -287,12 +288,35 @@ internal fun PlayerActivity.resetPlaybackStateForNewMedia(
     commentViews.rowCommentSort.visibility = View.VISIBLE
     commentViews.tvCommentsHint.visibility = View.GONE
 
+    if (
+        !preservePartsList &&
+        PlayerSettingsPersistencePolicy.shouldResetTemporaryOverridesOnUnrelatedMedia(
+            BiliClient.prefs.playerSettingsPersistMode,
+        )
+    ) {
+        val defaultSpeed = BiliClient.prefs.playerSpeed.takeIf { it.isFinite() }?.coerceIn(0.25f, 4.0f) ?: 1.0f
+        val nextPlaybackModeOverride =
+            if (session.playbackModeOverride == AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE) {
+                null
+            } else {
+                session.playbackModeOverride
+            }
+        session =
+            session.copy(
+                playbackSpeed = defaultSpeed,
+                playbackModeOverride = nextPlaybackModeOverride,
+            )
+    }
+
     playbackConstraints = PlaybackConstraints()
     decodeFallbackAttemptCount = 0
     lastPickedDash = null
     seamlessQualitySwitchDisabledForPlayback = false
     pendingResolutionSuccessHintQn = null
     engine.stop()
+    engine.setPlaybackSpeed(session.playbackSpeed)
+    updateSpeedButtonUi()
+    updateQualityButtonUi()
     (engine as? ExoPlayerEngine)?.exoPlayer?.let { applySubtitleEnabled(it) }
     applyPlaybackMode(engine)
     updateSubtitleButton()
