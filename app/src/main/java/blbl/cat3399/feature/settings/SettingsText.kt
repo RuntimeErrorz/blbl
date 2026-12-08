@@ -235,13 +235,6 @@ object SettingsText {
             else -> "ExoPlayer"
         }
 
-    fun playerSettingsPersistModeText(code: String): String =
-        when (AppPrefs.normalizePlayerSettingsPersistMode(code)) {
-            AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY -> "仅本次生效"
-            AppPrefs.PLAYER_SETTINGS_PERSIST_ALL -> "全部同步全局"
-            else -> "智能保存"
-        }
-
     fun downKeyOsdFocusTargetText(code: String): String =
         when (code) {
             blbl.cat3399.core.prefs.AppPrefs.PLAYER_DOWN_KEY_OSD_FOCUS_PREV -> "上一个"

@@ -1351,27 +1351,6 @@ class SettingsInteractionHandler(
                 }
             }
 
-            SettingId.PlayerSettingsApplyToGlobal -> {
-                val options =
-                    listOf(
-                        AppPrefs.PLAYER_SETTINGS_PERSIST_SMART to "智能保存（推荐）",
-                        AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY to "仅本次生效",
-                        AppPrefs.PLAYER_SETTINGS_PERSIST_ALL to "全部同步全局（含倍速）",
-                    )
-                val checked =
-                    options.indexOfFirst { it.first == prefs.playerSettingsPersistMode }.coerceAtLeast(0)
-                AppPopup.singleChoice(
-                    context = activity,
-                    title = "播放器设置保存方式",
-                    items = options.map { it.second },
-                    checkedIndex = checked,
-                ) { which, _ ->
-                    prefs.playerSettingsPersistMode =
-                        options.getOrNull(which)?.first ?: AppPrefs.PLAYER_SETTINGS_PERSIST_SMART
-                    renderer.refreshSection(entry.id)
-                }
-            }
-
             SettingId.PlayerUpQuickCardEnabled -> {
                 prefs.playerUpQuickCardEnabled = !prefs.playerUpQuickCardEnabled
                 renderer.refreshSection(entry.id)

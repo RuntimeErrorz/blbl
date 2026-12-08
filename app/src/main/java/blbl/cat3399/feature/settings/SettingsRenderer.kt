@@ -386,12 +386,6 @@ class SettingsRenderer(
                     ),
                     SettingEntry(SettingId.PlayerOpenDetailBeforePlay, "播放前打开详情页", if (prefs.playerOpenDetailBeforePlay) "开" else "关", null),
                     SettingEntry(SettingId.PlayerPlaybackMode, "播放模式", SettingsText.playbackModeText(prefs.playerPlaybackMode), null),
-                    SettingEntry(
-                        SettingId.PlayerSettingsApplyToGlobal,
-                        "播放器设置保存方式",
-                        SettingsText.playerSettingsPersistModeText(prefs.playerSettingsPersistMode),
-                        "智能保存会记住画质/弹幕/字幕等偏好；倍速、调试信息、单集循环仅本次生效",
-                    ),
                     SettingEntry(SettingId.SubtitlePreferredLang, "字幕语言", SettingsText.subtitleLangText(prefs.subtitlePreferredLang), null),
                     SettingEntry(SettingId.SubtitleTextSizeSp, "字幕字体大小", prefs.subtitleTextSizeSp.toInt().toString(), null),
                     SettingEntry(

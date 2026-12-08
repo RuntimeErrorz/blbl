@@ -8,95 +8,16 @@ import org.junit.Test
 
 class PlayerSettingsPersistencePolicyTest {
     @Test
-    fun smartMode_persistsPreferences_butKeepsTemporaryOverridesSessionOnly() {
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-                category = PlayerSettingPersistCategory.PREFERENCE,
-            ),
-        )
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-                category = PlayerSettingPersistCategory.TEMPORARY,
-            ),
-        )
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldResetTemporaryOverridesOnUnrelatedMedia(
-                AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-            ),
-        )
+    fun smartPersistence_persistsPreferences_butKeepsTemporaryOverridesSessionOnly() {
+        assertTrue(PlayerSettingsPersistencePolicy.shouldPersist(PlayerSettingPersistCategory.PREFERENCE))
+        assertFalse(PlayerSettingsPersistencePolicy.shouldPersist(PlayerSettingPersistCategory.TEMPORARY))
     }
 
     @Test
-    fun smartMode_persistsNormalPlaybackModes_butKeepsLoopOneTemporary() {
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-                pickedModeCode = AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST,
-            ),
-        )
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-                pickedModeCode = AppPrefs.PLAYER_PLAYBACK_MODE_RECOMMEND,
-            ),
-        )
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SMART,
-                pickedModeCode = AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE,
-            ),
-        )
-    }
-
-    @Test
-    fun sessionOnlyMode_neverPersistsAnySetting() {
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY,
-                category = PlayerSettingPersistCategory.PREFERENCE,
-            ),
-        )
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY,
-                category = PlayerSettingPersistCategory.TEMPORARY,
-            ),
-        )
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY,
-                pickedModeCode = AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST,
-            ),
-        )
-    }
-
-    @Test
-    fun allMode_persistsBothPreferencesAndTemporaryOverrides() {
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_ALL,
-                category = PlayerSettingPersistCategory.PREFERENCE,
-            ),
-        )
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersist(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_ALL,
-                category = PlayerSettingPersistCategory.TEMPORARY,
-            ),
-        )
-        assertTrue(
-            PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-                persistMode = AppPrefs.PLAYER_SETTINGS_PERSIST_ALL,
-                pickedModeCode = AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE,
-            ),
-        )
-        assertFalse(
-            PlayerSettingsPersistencePolicy.shouldResetTemporaryOverridesOnUnrelatedMedia(
-                AppPrefs.PLAYER_SETTINGS_PERSIST_ALL,
-            ),
-        )
+    fun smartPersistence_persistsNormalPlaybackModes_butKeepsLoopOneTemporary() {
+        assertTrue(PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(AppPrefs.PLAYER_PLAYBACK_MODE_PARTS_LIST))
+        assertTrue(PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(AppPrefs.PLAYER_PLAYBACK_MODE_RECOMMEND))
+        assertFalse(PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE))
     }
 
     @Test
@@ -108,17 +29,6 @@ class PlayerSettingsPersistencePolicyTest {
         assertEquals("2.5x", PlaybackSettingChoices.formatPlaybackSpeed(2.5f))
         assertEquals("3.0x", PlaybackSettingChoices.formatPlaybackSpeed(3.0f))
         assertEquals("1.25x", PlaybackSettingChoices.formatPlaybackSpeed(1.25f))
-    }
-
-    @Test
-    fun normalizePlayerSettingsPersistMode_defaultsToSmart() {
-        assertEquals(AppPrefs.PLAYER_SETTINGS_PERSIST_SMART, AppPrefs.normalizePlayerSettingsPersistMode(null))
-        assertEquals(AppPrefs.PLAYER_SETTINGS_PERSIST_SMART, AppPrefs.normalizePlayerSettingsPersistMode("unknown"))
-        assertEquals(
-            AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY,
-            AppPrefs.normalizePlayerSettingsPersistMode("session_only"),
-        )
-        assertEquals(AppPrefs.PLAYER_SETTINGS_PERSIST_ALL, AppPrefs.normalizePlayerSettingsPersistMode("all"))
     }
 
     @Test

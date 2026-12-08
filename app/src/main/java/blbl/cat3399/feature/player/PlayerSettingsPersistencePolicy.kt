@@ -12,21 +12,11 @@ internal enum class PlayerSettingPersistCategory {
 }
 
 internal object PlayerSettingsPersistencePolicy {
-    fun shouldPersist(
-        persistMode: String,
-        category: PlayerSettingPersistCategory,
-    ): Boolean {
-        return when (AppPrefs.normalizePlayerSettingsPersistMode(persistMode)) {
-            AppPrefs.PLAYER_SETTINGS_PERSIST_ALL -> true
-            AppPrefs.PLAYER_SETTINGS_PERSIST_SESSION_ONLY -> false
-            else -> category == PlayerSettingPersistCategory.PREFERENCE
-        }
+    fun shouldPersist(category: PlayerSettingPersistCategory): Boolean {
+        return category == PlayerSettingPersistCategory.PREFERENCE
     }
 
-    fun shouldPersistPlaybackMode(
-        persistMode: String,
-        pickedModeCode: String,
-    ): Boolean {
+    fun shouldPersistPlaybackMode(pickedModeCode: String): Boolean {
         val normalizedMode = PlayerPlaybackModes.normalize(pickedModeCode)
         val category =
             if (normalizedMode == AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE) {
@@ -34,10 +24,6 @@ internal object PlayerSettingsPersistencePolicy {
             } else {
                 PlayerSettingPersistCategory.PREFERENCE
             }
-        return shouldPersist(persistMode = persistMode, category = category)
-    }
-
-    fun shouldResetTemporaryOverridesOnUnrelatedMedia(persistMode: String): Boolean {
-        return !shouldPersist(persistMode = persistMode, category = PlayerSettingPersistCategory.TEMPORARY)
+        return shouldPersist(category)
     }
 }

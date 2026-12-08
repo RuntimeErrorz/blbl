@@ -820,32 +820,6 @@ class AppPrefs(context: Context) {
         get() = PlayerPlaybackModes.normalize(prefs.getString(KEY_PLAYER_PLAYBACK_MODE, PLAYER_PLAYBACK_MODE_NONE))
         set(value) = prefs.edit().putString(KEY_PLAYER_PLAYBACK_MODE, PlayerPlaybackModes.normalize(value)).apply()
 
-    var playerSettingsPersistMode: String
-        get() {
-            if (prefs.contains(KEY_PLAYER_SETTINGS_PERSIST_MODE)) {
-                return normalizePlayerSettingsPersistMode(prefs.getString(KEY_PLAYER_SETTINGS_PERSIST_MODE, null))
-            }
-            return if (prefs.getBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, false)) {
-                PLAYER_SETTINGS_PERSIST_ALL
-            } else {
-                PLAYER_SETTINGS_PERSIST_SMART
-            }
-        }
-        set(value) {
-            val normalized = normalizePlayerSettingsPersistMode(value)
-            prefs.edit()
-                .putString(KEY_PLAYER_SETTINGS_PERSIST_MODE, normalized)
-                .putBoolean(KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL, normalized == PLAYER_SETTINGS_PERSIST_ALL)
-                .apply()
-        }
-
-    var playerSettingsApplyToGlobal: Boolean
-        get() = playerSettingsPersistMode == PLAYER_SETTINGS_PERSIST_ALL
-        set(value) {
-            playerSettingsPersistMode =
-                if (value) PLAYER_SETTINGS_PERSIST_ALL else PLAYER_SETTINGS_PERSIST_SMART
-        }
-
     var playerUpQuickCardEnabled: Boolean
         get() = prefs.getBoolean(KEY_PLAYER_UP_QUICK_CARD_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_PLAYER_UP_QUICK_CARD_ENABLED, value).apply()
@@ -1203,8 +1177,6 @@ class AppPrefs(context: Context) {
         private const val KEY_PLAYER_VIDEOSHOT_PREVIEW_SIZE = "player_videoshot_preview_size"
         private const val KEY_PLAYER_AUDIO_BALANCE_LEVEL = "player_audio_balance_level"
         private const val KEY_PLAYER_PLAYBACK_MODE = "player_playback_mode"
-        private const val KEY_PLAYER_SETTINGS_APPLY_TO_GLOBAL = "player_settings_apply_to_global"
-        private const val KEY_PLAYER_SETTINGS_PERSIST_MODE = "player_settings_persist_mode"
         private const val KEY_PLAYER_UP_QUICK_CARD_ENABLED = "player_up_quick_card_enabled"
         private const val KEY_PLAYER_OSD_BUTTONS = "player_osd_buttons"
         private const val KEY_PLAYER_OSD_BUTTONS_DETAIL_MIGRATED = "player_osd_buttons_detail_migrated"
@@ -1331,18 +1303,6 @@ class AppPrefs(context: Context) {
         const val PLAYER_PLAYBACK_MODE_PARTS_LIST = "parts_list"
         const val PLAYER_PLAYBACK_MODE_PARTS_LIST_THEN_RECOMMEND = "parts_list_then_recommend"
         const val PLAYER_PLAYBACK_MODE_RECOMMEND = "recommend"
-
-        const val PLAYER_SETTINGS_PERSIST_SMART = "smart"
-        const val PLAYER_SETTINGS_PERSIST_SESSION_ONLY = "session_only"
-        const val PLAYER_SETTINGS_PERSIST_ALL = "all"
-
-        fun normalizePlayerSettingsPersistMode(value: String?): String {
-            return when (value?.trim()) {
-                PLAYER_SETTINGS_PERSIST_SESSION_ONLY -> PLAYER_SETTINGS_PERSIST_SESSION_ONLY
-                PLAYER_SETTINGS_PERSIST_ALL -> PLAYER_SETTINGS_PERSIST_ALL
-                else -> PLAYER_SETTINGS_PERSIST_SMART
-            }
-        }
 
         val PLAYER_SHORT_SEEK_STEP_SECONDS_OPTIONS: Set<Int> = linkedSetOf(3, 5, 8, 10, 15, 20)
         const val PLAYER_SHORT_SEEK_STEP_SECONDS_DEFAULT = 10

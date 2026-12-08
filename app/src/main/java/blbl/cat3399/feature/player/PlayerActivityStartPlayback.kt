@@ -288,12 +288,7 @@ internal fun PlayerActivity.resetPlaybackStateForNewMedia(
     commentViews.rowCommentSort.visibility = View.VISIBLE
     commentViews.tvCommentsHint.visibility = View.GONE
 
-    if (
-        !preservePartsList &&
-        PlayerSettingsPersistencePolicy.shouldResetTemporaryOverridesOnUnrelatedMedia(
-            BiliClient.prefs.playerSettingsPersistMode,
-        )
-    ) {
+    if (!preservePartsList) {
         val defaultSpeed = BiliClient.prefs.playerSpeed.takeIf { it.isFinite() }?.coerceIn(0.25f, 4.0f) ?: 1.0f
         val nextPlaybackModeOverride =
             if (session.playbackModeOverride == AppPrefs.PLAYER_PLAYBACK_MODE_LOOP_ONE) {

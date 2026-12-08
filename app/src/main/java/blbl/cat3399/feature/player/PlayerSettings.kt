@@ -84,11 +84,7 @@ private fun steppableSubtitle(value: String): String = "‹ $value ›"
 
 private fun PlayerActivity.shouldPersistPlayerSetting(
     category: PlayerSettingPersistCategory,
-): Boolean =
-    PlayerSettingsPersistencePolicy.shouldPersist(
-        persistMode = BiliClient.prefs.playerSettingsPersistMode,
-        category = category,
-    )
+): Boolean = PlayerSettingsPersistencePolicy.shouldPersist(category)
 
 internal fun <T> PlayerActivity.applySessionSettingValue(
     value: T,
@@ -254,11 +250,7 @@ internal fun PlayerActivity.applyPlaybackModeSetting(
     engine: BlblPlayerEngine,
 ) {
     val normalized = PlayerPlaybackModes.normalize(pickedCode)
-    val persist =
-        PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(
-            persistMode = BiliClient.prefs.playerSettingsPersistMode,
-            pickedModeCode = normalized,
-        )
+    val persist = PlayerSettingsPersistencePolicy.shouldPersistPlaybackMode(normalized)
     val defaultCode =
         if (persist && !isPgcLikePlayback()) {
             normalized
